@@ -1,0 +1,198 @@
+package com.maestro.ai.player
+
+import android.content.Context
+import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.maestro.ai.data.PrefsManager
+import com.maestro.ai.data.model.Song
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Singleton ExoPlayer manager. Handles playback, queue, state, and persistence.
+ */
+object MusicPlayerManager {
+
+    private const val TAG = "MusicPlayer"
+    private var player: ExoPlayer? = null
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    data class PlaybackState(
+        val currentSong: Song? = null,
+        val isPlaying: Boolean = false,
+        val position: Long = 0L,
+        val duration: Long = 0L,
+        val playlist: List<Song> = emptyList(),
+        val currentIndex: Int = -1,
+        val isLoading: Boolean = false
+    )
+
+    private val _state = MutableStateFlow(PlaybackState())
+    val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    // Play history — persisted via PrefsManager
+    private val _history = MutableStateFlow<List<Song>>(emptyList())
+    val history: StateFlow<List<Song>> = _history.asStateFlow()
+
+    private var progressJob: Job? = null
+
+    fun init(context: Context) {
+        if (player != null) return
+
+        // Restore persisted history
+        _history.value = PrefsManager.loadPlayHistory()
+
+        // Restore persisted current playlist
+        val savedPlaylist = PrefsManager.loadCurrentPlaylist()
+        if (savedPlaylist.isNotEmpty()) {
+            _state.value = _state.value.copy(playlist = savedPlaylist)
+        }
+
+        player = ExoPlayer.Builder(context).build().apply {
+            addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    updateState()
+                    if (playbackState == Player.STATE_ENDED) {
+                        playNext()
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    updateState()
+                    if (isPlaying) startProgressTracking() else stopProgressTracking()
+                }
+            })
+        }
+    }
+
+    fun play(song: Song, playlist: List<Song> = emptyList()) {
+        val idx = if (playlist.isNotEmpty()) playlist.indexOf(song).coerceAtLeast(0) else 0
+        val queue = if (playlist.isNotEmpty()) playlist else listOf(song)
+
+        // Save old playlist to recent history before switching
+        val oldPlaylist = _state.value.playlist
+        if (oldPlaylist.isNotEmpty() && oldPlaylist != queue) {
+            PrefsManager.pushToRecentPlaylists(oldPlaylist)
+        }
+
+        _state.value = _state.value.copy(
+            currentSong = song,
+            playlist = queue,
+            currentIndex = idx,
+            isLoading = true
+        )
+
+        // Persist current playlist
+        PrefsManager.saveCurrentPlaylist(queue)
+
+        addToHistory(song)
+
+        val url = song.url
+        if (url.isNullOrBlank()) {
+            Log.e(TAG, "No playback URL for ${song.name}")
+            _state.value = _state.value.copy(isLoading = false)
+            return
+        }
+        try {
+            player?.let { p ->
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+                p.play()
+                _state.value = _state.value.copy(
+                    currentSong = song,
+                    isLoading = false
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "play failed: ${e.message}")
+            _state.value = _state.value.copy(isLoading = false)
+        }
+    }
+
+    fun togglePlayPause() {
+        player?.let {
+            if (it.isPlaying) it.pause() else it.play()
+        }
+    }
+
+    fun pause() { player?.pause() }
+    fun resume() { player?.play() }
+
+    fun seekTo(position: Long) {
+        player?.seekTo(position)
+        _state.value = _state.value.copy(position = position)
+    }
+
+    fun playNext() {
+        val s = _state.value
+        if (s.playlist.isEmpty()) return
+        val nextIdx = (s.currentIndex + 1) % s.playlist.size
+        play(s.playlist[nextIdx], s.playlist)
+    }
+
+    fun playPrevious() {
+        val s = _state.value
+        if (s.playlist.isEmpty()) return
+        val prevIdx = if (s.currentIndex <= 0) s.playlist.size - 1 else s.currentIndex - 1
+        play(s.playlist[prevIdx], s.playlist)
+    }
+
+    /** Play a specific song from the current playlist by index */
+    fun playAt(index: Int) {
+        val s = _state.value
+        if (index in s.playlist.indices) {
+            play(s.playlist[index], s.playlist)
+        }
+    }
+
+    private fun updateState() {
+        val p = player ?: return
+        _state.value = _state.value.copy(
+            isPlaying = p.isPlaying,
+            position = p.currentPosition.coerceAtLeast(0),
+            duration = p.duration.coerceAtLeast(0)
+        )
+    }
+
+    private fun startProgressTracking() {
+        progressJob?.cancel()
+        progressJob = scope.launch {
+            while (isActive) {
+                player?.let { p ->
+                    _state.value = _state.value.copy(
+                        position = p.currentPosition.coerceAtLeast(0),
+                        duration = p.duration.coerceAtLeast(0)
+                    )
+                }
+                delay(500)
+            }
+        }
+    }
+
+    private fun stopProgressTracking() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
+    private fun addToHistory(song: Song) {
+        val current = _history.value.toMutableList()
+        current.removeAll { it.id == song.id }
+        current.add(0, song)
+        if (current.size > 1000) current.subList(1000, current.size).clear()
+        _history.value = current
+
+        // Persist to disk (debounced effect — always write on add)
+        PrefsManager.savePlayHistory(current)
+    }
+
+    fun release() {
+        stopProgressTracking()
+        player?.release()
+        player = null
+        scope.cancel()
+    }
+}
