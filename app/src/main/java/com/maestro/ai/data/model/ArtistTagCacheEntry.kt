@@ -7,7 +7,7 @@ package com.maestro.ai.data.model
 data class ArtistTagCacheEntry(
     val artist: String,
     val genres: List<String>,
-    val coverUrl: String,
+    val coverUrl: String = "",
     val source: TagSource,
     val cachedAt: Long
 )

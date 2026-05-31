@@ -13,7 +13,7 @@ data class WeeklyReport(
     val topGenres: List<GenreStat>,
     val topLanguages: List<LanguageStat>,
     val newArtists: List<String>,
-    val hourlyDistribution: IntArray,   // size 24
+    val hourlyDistribution: List<Int>,  // size 24
     val keyword: String,
     val deltaVsLastWeek: WeeklyDelta?,
     val generatedAt: Long
