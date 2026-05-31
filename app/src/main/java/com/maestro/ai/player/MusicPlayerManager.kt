@@ -2,6 +2,7 @@ package com.maestro.ai.player
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -192,6 +193,7 @@ object MusicPlayerManager {
         progressJob = null
     }
 
+    @MainThread
     private fun addToHistory(song: Song) {
         val now = System.currentTimeMillis()
         val current = _history.value.toMutableList()
@@ -206,9 +208,12 @@ object MusicPlayerManager {
     }
 
     fun release() {
+        // NOTE: We deliberately do NOT cancel `scope`. It powers the long-lived
+        // `historySongs` derived flow (stateIn). Cancelling here would render
+        // `historySongs` permanently dead if the player is later re-init'd.
+        // `scope` lives for the process lifetime alongside this object singleton.
         stopProgressTracking()
         player?.release()
         player = null
-        scope.cancel()
     }
 }
