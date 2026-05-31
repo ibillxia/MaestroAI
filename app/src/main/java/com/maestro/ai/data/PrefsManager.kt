@@ -64,20 +64,20 @@ object PrefsManager {
         if (p.getBoolean(KEY_HISTORY_MIGRATED_V2, false)) return
         try {
             val legacy = loadSongList(KEY_PLAY_HISTORY)
+            val editor = p.edit()
             if (legacy.isNotEmpty()) {
                 val migrated = legacy.map {
                     PlayHistoryEntry(it, playedAt = PlayHistoryEntry.LEGACY_TIMESTAMP)
                 }
-                val json = gson.toJson(migrated)
-                p.edit().putString(KEY_PLAY_HISTORY_V2, json).apply()
+                editor.putString(KEY_PLAY_HISTORY_V2, gson.toJson(migrated))
             }
-            p.edit()
+            editor
                 .putBoolean(KEY_HISTORY_MIGRATED_V2, true)
                 .remove(KEY_PLAY_HISTORY)
                 .apply()
-            Log.d(TAG, "Migrated ${legacy.size} legacy history entries to v2")
+            Log.i(TAG, "Migrated ${legacy.size} legacy history entries to v2")
         } catch (e: Exception) {
-            Log.w(TAG, "History v2 migration failed: ${e.message}")
+            Log.w(TAG, "History v2 migration failed", e)
         }
     }
 
@@ -259,14 +259,14 @@ object PrefsManager {
     // Artist Tag Cache
     // ═══════════════════════════════════════
 
-    fun loadArtistTagCache(): MutableMap<String, ArtistTagCacheEntry> {
+    fun loadArtistTagCache(): Map<String, ArtistTagCacheEntry> {
         return try {
-            val json = prefs.getString(KEY_ARTIST_TAG_CACHE, null) ?: return mutableMapOf()
-            val type = object : TypeToken<MutableMap<String, ArtistTagCacheEntry>>() {}.type
-            gson.fromJson(json, type) ?: mutableMapOf()
+            val json = prefs.getString(KEY_ARTIST_TAG_CACHE, null) ?: return emptyMap()
+            val type = object : TypeToken<Map<String, ArtistTagCacheEntry>>() {}.type
+            gson.fromJson<Map<String, ArtistTagCacheEntry>>(json, type) ?: emptyMap()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load artist_tag_cache: ${e.message}")
-            mutableMapOf()
+            emptyMap()
         }
     }
 
@@ -282,24 +282,25 @@ object PrefsManager {
     // Weekly Report Cache
     // ═══════════════════════════════════════
 
-    fun loadWeeklyReports(): MutableMap<Long, WeeklyReport> {
+    fun loadWeeklyReports(): Map<Long, WeeklyReport> {
         return try {
-            val json = prefs.getString(KEY_WEEKLY_REPORT_CACHE, null) ?: return mutableMapOf()
-            val type = object : TypeToken<MutableMap<Long, WeeklyReport>>() {}.type
-            gson.fromJson(json, type) ?: mutableMapOf()
+            val json = prefs.getString(KEY_WEEKLY_REPORT_CACHE, null) ?: return emptyMap()
+            val type = object : TypeToken<Map<Long, WeeklyReport>>() {}.type
+            gson.fromJson<Map<Long, WeeklyReport>>(json, type) ?: emptyMap()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load weekly_report_cache: ${e.message}")
-            mutableMapOf()
+            emptyMap()
         }
     }
 
-    fun cacheWeeklyReport(report: WeeklyReport) {
+    @Synchronized
+    fun saveWeeklyReport(report: WeeklyReport) {
         try {
-            val map = loadWeeklyReports()
-            map[report.weekStart] = report
-            prefs.edit().putString(KEY_WEEKLY_REPORT_CACHE, gson.toJson(map)).apply()
+            val updated = loadWeeklyReports().toMutableMap()
+            updated[report.weekStart] = report
+            prefs.edit().putString(KEY_WEEKLY_REPORT_CACHE, gson.toJson(updated)).apply()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to cache weekly_report: ${e.message}")
+            Log.w(TAG, "Failed to save weekly_report: ${e.message}")
         }
     }
 
