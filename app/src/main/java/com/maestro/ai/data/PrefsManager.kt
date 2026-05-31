@@ -5,8 +5,12 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.maestro.ai.data.model.ArtistTagCacheEntry
+import com.maestro.ai.data.model.MusicPortrait
+import com.maestro.ai.data.model.PlayHistoryEntry
 import com.maestro.ai.data.model.Playlist
 import com.maestro.ai.data.model.Song
+import com.maestro.ai.data.model.WeeklyReport
 
 /**
  * Centralized SharedPreferences manager for persisting app settings and data.
@@ -32,7 +36,14 @@ object PrefsManager {
     private const val KEY_LOCAL_SONGS = "local_songs_cache"
     private const val KEY_LOCAL_SCAN_TIME = "local_scan_timestamp"
 
-    private const val MAX_HISTORY = 1000
+    // New v2 keys (Task 3 — portrait + weekly report)
+    private const val KEY_PLAY_HISTORY_V2     = "play_history_v2"
+    private const val KEY_MUSIC_PORTRAIT      = "music_portrait"
+    private const val KEY_ARTIST_TAG_CACHE    = "artist_tag_cache"
+    private const val KEY_WEEKLY_REPORT_CACHE = "weekly_report_cache"
+    private const val KEY_HISTORY_MIGRATED_V2 = "history_migrated_v2"
+
+    private const val MAX_HISTORY = 5000
     private const val MAX_RECENT_PLAYLISTS = 3
 
     private var _prefs: SharedPreferences? = null
@@ -44,6 +55,29 @@ object PrefsManager {
     fun init(context: Context) {
         if (_prefs == null) {
             _prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            migrateLegacyHistoryIfNeeded()
+        }
+    }
+
+    private fun migrateLegacyHistoryIfNeeded() {
+        val p = prefs
+        if (p.getBoolean(KEY_HISTORY_MIGRATED_V2, false)) return
+        try {
+            val legacy = loadSongList(KEY_PLAY_HISTORY)
+            if (legacy.isNotEmpty()) {
+                val migrated = legacy.map {
+                    PlayHistoryEntry(it, playedAt = PlayHistoryEntry.LEGACY_TIMESTAMP)
+                }
+                val json = gson.toJson(migrated)
+                p.edit().putString(KEY_PLAY_HISTORY_V2, json).apply()
+            }
+            p.edit()
+                .putBoolean(KEY_HISTORY_MIGRATED_V2, true)
+                .remove(KEY_PLAY_HISTORY)
+                .apply()
+            Log.d(TAG, "Migrated ${legacy.size} legacy history entries to v2")
+        } catch (e: Exception) {
+            Log.w(TAG, "History v2 migration failed: ${e.message}")
         }
     }
 
@@ -66,13 +100,38 @@ object PrefsManager {
     val isEnglish: Boolean get() = language == "en"
 
     // ═══════════════════════════════════════
-    // Play History (max 1000 songs)
+    // Play History (max 5000 songs) — legacy, kept for MusicPlayerManager (Task 4)
     // ═══════════════════════════════════════
 
     fun loadPlayHistory(): List<Song> = loadSongList(KEY_PLAY_HISTORY)
 
     fun savePlayHistory(history: List<Song>) {
         saveSongList(KEY_PLAY_HISTORY, history.take(MAX_HISTORY))
+    }
+
+    // ═══════════════════════════════════════
+    // Play History V2 (with timestamps)
+    // ═══════════════════════════════════════
+
+    fun loadPlayHistoryV2(): List<PlayHistoryEntry> {
+        return try {
+            val json = prefs.getString(KEY_PLAY_HISTORY_V2, null) ?: return emptyList()
+            val type = object : TypeToken<List<PlayHistoryEntry>>() {}.type
+            gson.fromJson(json, type) ?: emptyList()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load play_history_v2: ${e.message}")
+            emptyList()
+        }
+    }
+
+    fun savePlayHistoryV2(history: List<PlayHistoryEntry>) {
+        try {
+            val capped = history.take(MAX_HISTORY)
+            val json = gson.toJson(capped)
+            prefs.edit().putString(KEY_PLAY_HISTORY_V2, json).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save play_history_v2: ${e.message}")
+        }
     }
 
     // ═══════════════════════════════════════
@@ -168,6 +227,80 @@ object PrefsManager {
 
     fun saveLocalScanTime(time: Long) {
         prefs.edit().putLong(KEY_LOCAL_SCAN_TIME, time).apply()
+    }
+
+    // ═══════════════════════════════════════
+    // Music Portrait
+    // ═══════════════════════════════════════
+
+    fun loadMusicPortrait(): MusicPortrait? {
+        return try {
+            val json = prefs.getString(KEY_MUSIC_PORTRAIT, null) ?: return null
+            gson.fromJson(json, MusicPortrait::class.java)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load music_portrait: ${e.message}")
+            null
+        }
+    }
+
+    fun saveMusicPortrait(portrait: MusicPortrait?) {
+        try {
+            if (portrait == null) {
+                prefs.edit().remove(KEY_MUSIC_PORTRAIT).apply()
+            } else {
+                prefs.edit().putString(KEY_MUSIC_PORTRAIT, gson.toJson(portrait)).apply()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save music_portrait: ${e.message}")
+        }
+    }
+
+    // ═══════════════════════════════════════
+    // Artist Tag Cache
+    // ═══════════════════════════════════════
+
+    fun loadArtistTagCache(): MutableMap<String, ArtistTagCacheEntry> {
+        return try {
+            val json = prefs.getString(KEY_ARTIST_TAG_CACHE, null) ?: return mutableMapOf()
+            val type = object : TypeToken<MutableMap<String, ArtistTagCacheEntry>>() {}.type
+            gson.fromJson(json, type) ?: mutableMapOf()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load artist_tag_cache: ${e.message}")
+            mutableMapOf()
+        }
+    }
+
+    fun saveArtistTagCache(cache: Map<String, ArtistTagCacheEntry>) {
+        try {
+            prefs.edit().putString(KEY_ARTIST_TAG_CACHE, gson.toJson(cache)).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save artist_tag_cache: ${e.message}")
+        }
+    }
+
+    // ═══════════════════════════════════════
+    // Weekly Report Cache
+    // ═══════════════════════════════════════
+
+    fun loadWeeklyReports(): MutableMap<Long, WeeklyReport> {
+        return try {
+            val json = prefs.getString(KEY_WEEKLY_REPORT_CACHE, null) ?: return mutableMapOf()
+            val type = object : TypeToken<MutableMap<Long, WeeklyReport>>() {}.type
+            gson.fromJson(json, type) ?: mutableMapOf()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load weekly_report_cache: ${e.message}")
+            mutableMapOf()
+        }
+    }
+
+    fun cacheWeeklyReport(report: WeeklyReport) {
+        try {
+            val map = loadWeeklyReports()
+            map[report.weekStart] = report
+            prefs.edit().putString(KEY_WEEKLY_REPORT_CACHE, gson.toJson(map)).apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to cache weekly_report: ${e.message}")
+        }
     }
 
     // ═══════════════════════════════════════
