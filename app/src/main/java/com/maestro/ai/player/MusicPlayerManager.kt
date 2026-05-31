@@ -2,15 +2,20 @@ package com.maestro.ai.player
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.maestro.ai.data.PrefsManager
+import com.maestro.ai.data.model.PlayHistoryEntry
 import com.maestro.ai.data.model.Song
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * Singleton ExoPlayer manager. Handles playback, queue, state, and persistence.
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object MusicPlayerManager {
 
     private const val TAG = "MusicPlayer"
+    private const val MAX_HISTORY = 5000
     private var player: ExoPlayer? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -35,16 +41,25 @@ object MusicPlayerManager {
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
     // Play history — persisted via PrefsManager
-    private val _history = MutableStateFlow<List<Song>>(emptyList())
-    val history: StateFlow<List<Song>> = _history.asStateFlow()
+    /** Play history entries — newest first. Includes timestamps (Task 3+). */
+    private val _history = MutableStateFlow<List<PlayHistoryEntry>>(emptyList())
+    val history: StateFlow<List<PlayHistoryEntry>> = _history.asStateFlow()
+
+    /**
+     * Backwards-compatible flat song list for legacy UI consumers (e.g. ProfileScreen
+     * before Task 22 rewrite). New code should consume `history` directly to retain timestamps.
+     */
+    val historySongs: StateFlow<List<Song>> = _history
+        .map { entries -> entries.map(PlayHistoryEntry::song) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private var progressJob: Job? = null
 
     fun init(context: Context) {
         if (player != null) return
 
-        // Restore persisted history
-        _history.value = PrefsManager.loadPlayHistory()
+        // Restore persisted history (v2, with timestamps)
+        _history.value = PrefsManager.loadPlayHistoryV2()
 
         // Restore persisted current playlist
         val savedPlaylist = PrefsManager.loadCurrentPlaylist()
@@ -178,21 +193,27 @@ object MusicPlayerManager {
         progressJob = null
     }
 
+    @MainThread
     private fun addToHistory(song: Song) {
+        val now = System.currentTimeMillis()
         val current = _history.value.toMutableList()
-        current.removeAll { it.id == song.id }
-        current.add(0, song)
-        if (current.size > 1000) current.subList(1000, current.size).clear()
+        // De-dup: drop any prior entries for this song id (keeps history visit-recency clean)
+        current.removeAll { it.song.id == song.id }
+        current.add(0, PlayHistoryEntry(song, now))
+        if (current.size > MAX_HISTORY) current.subList(MAX_HISTORY, current.size).clear()
         _history.value = current
 
-        // Persist to disk (debounced effect — always write on add)
-        PrefsManager.savePlayHistory(current)
+        // Persist to disk (PrefsManager.savePlayHistoryV2 also caps to MAX_HISTORY)
+        PrefsManager.savePlayHistoryV2(current)
     }
 
     fun release() {
+        // NOTE: We deliberately do NOT cancel `scope`. It powers the long-lived
+        // `historySongs` derived flow (stateIn). Cancelling here would render
+        // `historySongs` permanently dead if the player is later re-init'd.
+        // `scope` lives for the process lifetime alongside this object singleton.
         stopProgressTracking()
         player?.release()
         player = null
-        scope.cancel()
     }
 }

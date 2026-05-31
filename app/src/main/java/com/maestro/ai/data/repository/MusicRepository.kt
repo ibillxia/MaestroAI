@@ -2,9 +2,12 @@ package com.maestro.ai.data.repository
 
 import android.util.Log
 import com.google.gson.JsonObject
+import com.maestro.ai.data.PrefsManager
+import com.maestro.ai.data.S
 import com.maestro.ai.data.api.DeezerApi
 import com.maestro.ai.data.api.ITunesApi
 import com.maestro.ai.data.api.LastFmApi
+import com.maestro.ai.data.model.MusicPortrait
 import com.maestro.ai.data.model.Playlist
 import com.maestro.ai.data.model.Song
 import okhttp3.OkHttpClient
@@ -85,6 +88,24 @@ class MusicRepository {
     // ─── Playlist songs (Last.fm tag top tracks → enriched with iTunes preview) ───
 
     suspend fun getPlaylistSongs(playlistId: Long): List<Song> {
+        // Negative id → For You. Resolve via portrait (loaded from prefs).
+        if (playlistId < 0) {
+            val portrait = PrefsManager.loadMusicPortrait() ?: return emptyList()
+            // Try genre match
+            portrait.genreDist.forEach { g ->
+                if (forYouGenreId(g.name) == playlistId) {
+                    return getTagTopTracks(g.name, limit = 25)
+                }
+            }
+            // Try artist match
+            portrait.topArtists.forEach { a ->
+                if (forYouArtistId(a.name) == playlistId) {
+                    return getSimilarArtistTracks(a.name, limit = 25)
+                }
+            }
+            return emptyList()
+        }
+
         val tagName = getTagNameForPlaylist(playlistId)
         return getTagTopTracks(tagName, limit = 25)
     }
@@ -301,5 +322,83 @@ class MusicRepository {
                 url = preview
             )
         } catch (e: Exception) { null }
+    }
+
+    // ─── For You (portrait-driven) ───
+
+    /** Stable negative id for a genre playlist; collision-free with default Long ids. */
+    private fun forYouGenreId(genre: String): Long {
+        val raw = "genre:$genre".hashCode().toLong()
+        // Always negative; map MIN_VALUE/0 to -1L; positives are negated.
+        return when {
+            raw == Long.MIN_VALUE -> -1L
+            raw == 0L -> -1L
+            raw > 0 -> -raw
+            else -> raw
+        }
+    }
+
+    /** Stable negative id for an artist similar-picks playlist. */
+    private fun forYouArtistId(artist: String): Long {
+        val raw = "artist:$artist".hashCode().toLong()
+        return when {
+            raw == Long.MIN_VALUE -> -1L
+            raw == 0L -> -1L
+            raw > 0 -> -raw
+            else -> raw
+        }
+    }
+
+    /** Build genre-based playlists from portrait Top genres. */
+    fun getForYouGenrePlaylists(portrait: MusicPortrait, max: Int = 3): List<Playlist> {
+        return portrait.genreDist.take(max).map { genre ->
+            Playlist(
+                id = forYouGenreId(genre.name),
+                name = "${genre.name} · ${S.yourFavorite}",
+                description = S.songsInLibrary(genre.count)
+            )
+        }
+    }
+
+    /** Build artist-similar playlists from portrait Top artists. */
+    fun getForYouArtistPlaylists(portrait: MusicPortrait, max: Int = 3): List<Playlist> {
+        return portrait.topArtists.take(max).map { artist ->
+            Playlist(
+                id = forYouArtistId(artist.name),
+                name = "${artist.name} ${S.similarPicks}",
+                coverUrl = artist.coverUrl,
+                description = artist.name
+            )
+        }
+    }
+
+    /** For "{artist} 相似精选" — returns ~25 tracks from similar artists, enriched. */
+    suspend fun getSimilarArtistTracks(seedArtist: String, limit: Int = 25): List<Song> {
+        if (lastFmApiKey.isBlank()) return emptyList()
+        return try {
+            val similarJson = lastFmApi.getSimilarArtists(lastFmApiKey, seedArtist, limit = 8)
+            val arr = similarJson.getAsJsonObject("similarartists")
+                ?.getAsJsonArray("artist") ?: return emptyList()
+            val similarArtists = arr.mapNotNull { it.asJsonObject.get("name")?.asString }
+            val songs = mutableListOf<Song>()
+            for (artist in similarArtists) {
+                if (songs.size >= limit) break
+                try {
+                    val tracksJson = lastFmApi.getArtistTopTracks(lastFmApiKey, artist, limit = 3)
+                    val tracksArr = tracksJson.getAsJsonObject("toptracks")
+                        ?.getAsJsonArray("track") ?: continue
+                    tracksArr.forEach { item ->
+                        if (songs.size >= limit) return@forEach
+                        parseLastFmTrack(item.asJsonObject)?.let { songs.add(it) }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "getArtistTopTracks failed for $artist: ${e.message}")
+                }
+            }
+            enrichWithPlaybackUrls(songs)
+        } catch (e: Exception) {
+            Log.w(TAG, "getSimilarArtistTracks failed: ${e.message}")
+            emptyList()
+        }
     }
 }

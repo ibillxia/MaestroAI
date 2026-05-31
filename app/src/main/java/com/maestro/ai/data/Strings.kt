@@ -101,4 +101,95 @@ object S {
     val lastScanTime get() = if (isEn) "Last scanned" else "上次扫描"
     val neverScanned get() = if (isEn) "Not scanned yet. Tap Scan to import local music." else "尚未扫描，点击扫描导入本地音乐"
     val grantAudioPermission get() = if (isEn) "Grant audio permission to scan local music" else "授予音频权限以扫描本地音乐"
+
+    // ─── Page titles (sub-pages) ───
+    val settingsPageTitle get() = if (isEn) "Settings" else "设置"
+    val localMusicPageTitle get() = if (isEn) "Local Music" else "本地音乐"
+    val recentPlaysPageTitle get() = if (isEn) "Recent Plays" else "最近播放"
+    val weeklyReportPageTitle get() = if (isEn) "Weekly Report" else "本周周报"
+
+    // ─── Profile entry rows ───
+    fun historyCount(n: Int) = if (isEn) "$n songs" else "$n 首"
+
+    // ─── Music Portrait ───
+    val portraitTitle get() = if (isEn) "Your Music Profile" else "我的音乐画像"
+    val portraitNotGenerated get() = if (isEn) "Portrait not generated yet" else "还没有生成画像"
+    val portraitNotGeneratedHint get() = if (isEn)
+        "Generate a portrait after scanning to unlock personalized recommendations"
+        else "扫描完成后,生成画像可获得个性化推荐"
+    val portraitGenerate get() = if (isEn) "Generate Portrait" else "生成画像"
+    val portraitRegenerate get() = if (isEn) "Regenerate" else "重新生成"
+    val portraitGenerating get() = if (isEn) "Generating portrait..." else "生成画像中..."
+    fun portraitProgress(cur: Int, total: Int, etaSec: Int): String =
+        if (isEn) "$cur/$total · ~${etaSec}s remaining"
+        else "$cur/$total · 预计还需 ${etaSec}s"
+    val portraitOverview get() = if (isEn) "Overview" else "概览"
+    val portraitTotalSongs get() = if (isEn) "Songs" else "首"
+    val portraitTotalArtists get() = if (isEn) "Artists" else "歌手"
+    val portraitTotalDuration get() = if (isEn) "Hours" else "小时"
+    val portraitLanguage get() = if (isEn) "Language Distribution" else "语种分布"
+    val portraitGenre get() = if (isEn) "Top Genres" else "Top 流派"
+    val portraitTopArtists get() = if (isEn) "Top Artists" else "Top 歌手"
+    fun portraitGeneratedAt(ts: Long): String {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        return if (isEn) "Generated: ${sdf.format(java.util.Date(ts))}"
+               else "上次生成: ${sdf.format(java.util.Date(ts))}"
+    }
+    val portraitAiPaused get() = if (isEn)
+        "AI engine busy with portrait — Scene Rec paused"
+        else "AI 推断中,场景推荐暂停"
+
+    // ─── For You (Recommend) ───
+    val forYou get() = if (isEn) "For You" else "为你"
+    val yourFavorite get() = if (isEn) "Your Favorite" else "你的最爱"
+    fun songsInLibrary(n: Int) = if (isEn) "$n in library" else "$n 首在曲库"
+    val similarPicks get() = if (isEn) "Similar Picks" else "相似精选"
+    val forYouNeedApiKey get() = if (isEn)
+        "Configure Last.fm API key in Settings to enable For You"
+        else "在设置中配置 Last.fm API Key 后启用「为你」"
+
+    // ─── Recent plays filtering ───
+    val filterAll get() = if (isEn) "All" else "全部"
+    val filterThisWeek get() = if (isEn) "This Week" else "本周"
+    val filterLastWeek get() = if (isEn) "Last Week" else "上周"
+    val relativeJustNow get() = if (isEn) "just now" else "刚刚"
+    fun relativeMinutesAgo(n: Int) = if (isEn) "${n}m ago" else "$n 分钟前"
+    fun relativeHoursAgo(n: Int) = if (isEn) "${n}h ago" else "$n 小时前"
+    fun relativeDaysAgo(n: Int) = if (isEn) "${n}d ago" else "$n 天前"
+    val historyEarly get() = if (isEn) "earlier" else "早期记录"
+
+    // ─── Weekly report ───
+    val weeklyReport get() = if (isEn) "Weekly Report" else "听歌周报"
+    val viewWeeklyReport get() = if (isEn) "View Report" else "查看周报"
+    val weekKeyword get() = if (isEn) "Your Week" else "本周关键词"
+    fun weekRange(start: Long, end: Long): String {
+        val sdf = java.text.SimpleDateFormat("M/d", java.util.Locale.getDefault())
+        return "${sdf.format(java.util.Date(start))} - ${sdf.format(java.util.Date(end - 1))}"
+    }
+    val weekTopSongs get() = if (isEn) "Top Songs" else "Top 单曲"
+    val weekTopArtists get() = if (isEn) "Top Artists" else "Top 歌手"
+    val weekTopGenres get() = if (isEn) "Top Genres" else "Top 流派"
+    val weekTopLanguages get() = if (isEn) "Top Languages" else "Top 语种"
+    val weekNewArtists get() = if (isEn) "New Artists" else "新发现的歌手"
+    val weekHourly get() = if (isEn) "Listening Hours" else "听歌时段"
+    fun weekDeltaUp(pct: Int) = if (isEn) "↑$pct% vs last week" else "比上周多 $pct%"
+    fun weekDeltaDown(pct: Int) = if (isEn) "↓${-pct}% vs last week" else "比上周少 ${-pct}%"
+    val weekNoData get() = if (isEn) "No plays this week" else "这周没有听歌记录"
+    val weekNoDataHint get() = if (isEn)
+        "No plays yet this week — listen to a few songs and come back!"
+        else "本周还没有听歌记录,听几首再回来吧"
+    val weekThis get() = if (isEn) "This Week" else "本周"
+    val weekLast get() = if (isEn) "Last Week" else "上周"
+    val weekTwoAgo get() = if (isEn) "2 Weeks Ago" else "上上周"
+    val weekThreeAgo get() = if (isEn) "3 Weeks Ago" else "上 3 周"
+
+    // ─── Share card ───
+    val generateShareCard get() = if (isEn) "Share Card" else "生成分享卡"
+    val shareWeeklyReport get() = if (isEn) "Share" else "分享"
+    val saveToGallery get() = if (isEn) "Save" else "保存到相册"
+    val sharing get() = if (isEn) "Sharing..." else "分享中..."
+    val savedToGallery get() = if (isEn) "Saved to Pictures/MaestroAI" else "已保存到 Pictures/MaestroAI"
+    val savedToGalleryFailed get() = if (isEn) "Save failed" else "保存失败"
+    val shareCardLogoSubtitle get() = if (isEn) "AI Music Profile" else "AI 音乐画像"
+    val shareCardWatermark get() = "MaestroAI"
 }
