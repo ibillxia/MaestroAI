@@ -87,4 +87,38 @@ interface LastFmApi {
         @Query("artist") artist: String,
         @Query("track") track: String
     ): JsonObject
+
+    /** Artist top tags (used as primary genre source for music portrait) */
+    @GET("/2.0/?method=artist.gettoptags&format=json")
+    suspend fun getArtistTopTags(
+        @Query("api_key") apiKey: String,
+        @Query("artist") artist: String,
+        @Query("autocorrect") autocorrect: Int = 1
+    ): JsonObject
+
+    /** Artist info (image, listeners) */
+    @GET("/2.0/?method=artist.getinfo&format=json")
+    suspend fun getArtistInfo(
+        @Query("api_key") apiKey: String,
+        @Query("artist") artist: String,
+        @Query("autocorrect") autocorrect: Int = 1
+    ): JsonObject
+
+    /** Similar artists (used for "For You" similar picks) */
+    @GET("/2.0/?method=artist.getsimilar&format=json")
+    suspend fun getSimilarArtists(
+        @Query("api_key") apiKey: String,
+        @Query("artist") artist: String,
+        @Query("limit") limit: Int = 8,
+        @Query("autocorrect") autocorrect: Int = 1
+    ): JsonObject
+
+    /** Artist top tracks (used for "For You" similar picks track list) */
+    @GET("/2.0/?method=artist.gettoptracks&format=json")
+    suspend fun getArtistTopTracks(
+        @Query("api_key") apiKey: String,
+        @Query("artist") artist: String,
+        @Query("limit") limit: Int = 5,
+        @Query("autocorrect") autocorrect: Int = 1
+    ): JsonObject
 }
