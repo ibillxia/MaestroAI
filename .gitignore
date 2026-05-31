@@ -21,3 +21,9 @@ Thumbs.db
 *.log
 .claude/
 .claude-internal/
+
+# Superpowers brainstorming session artifacts
+.superpowers/
+
+# Git worktrees
+.worktrees/
