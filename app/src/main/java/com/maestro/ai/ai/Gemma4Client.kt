@@ -12,8 +12,6 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -90,7 +88,6 @@ Example:
     private var _isInitialized: Boolean = false
     private var _isFullModel: Boolean = false
     private var frameCount: Int = 0
-    private val analysisMutex = Mutex()
 
     val isInitialized: Boolean get() = _isInitialized
     val isFullModel: Boolean get() = _isFullModel
@@ -114,7 +111,7 @@ Example:
         customModelDir: String? = null,
         isEnglish: Boolean = false
     ) = withContext(Dispatchers.IO) {
-        analysisMutex.withLock {
+        GemmaCoordinator.withOwner(GemmaCoordinator.Owner.Scene) {
             val modelFile = getModelFile(useFull, context, customModelDir)
             if (!modelFile.exists()) {
                 throw IllegalStateException("模型文件不存在: ${modelFile.absolutePath}")
@@ -153,7 +150,7 @@ Example:
         audioContext: String? = null,
         locationWeatherContext: String? = null
     ): String {
-        return analysisMutex.withLock {
+        return GemmaCoordinator.withOwner(GemmaCoordinator.Owner.Scene) {
             try {
                 if (frameCount >= 5) resetConversation()
 
@@ -201,6 +198,29 @@ Example:
         }
     }
 
+    /**
+     * Pure-text Gemma inference — no image input. Used by Portrait/Weekly callers via
+     * GemmaPortraitClient. Caller MUST already hold the GemmaCoordinator (e.g. via
+     * GemmaCoordinator.withOwner(Owner.Portrait) { client.generateText(...) }).
+     *
+     * Engine must already be initialized (call initModel() first).
+     */
+    suspend fun generateText(prompt: String): String {
+        return try {
+            if (frameCount >= 5) resetConversation()
+            val conv = conversation ?: run { resetConversation(); conversation!! }
+            val response = withContext(Dispatchers.IO) {
+                conv.sendMessage(Contents.of(Content.Text(prompt)))
+            }
+            frameCount++
+            response.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "generateText failed: ${e.message}", e)
+            try { resetConversation() } catch (_: Exception) {}
+            ""
+        }
+    }
+
     private fun resetConversation() {
         val eng = engine ?: return
         try { conversation?.close() } catch (_: Exception) {}
@@ -235,19 +255,19 @@ Example:
     }
 
     suspend fun releaseSafely() = withContext(Dispatchers.IO) {
-        analysisMutex.withLock {
+        GemmaCoordinator.withOwner(GemmaCoordinator.Owner.Scene) {
             releaseInternal()
             Log.d(TAG, "Gemma4Client released safely")
         }
     }
 
     fun releaseIfIdle(): Boolean {
-        if (!analysisMutex.tryLock()) return false
+        if (!GemmaCoordinator.mutex.tryLock()) return false
         return try {
             releaseInternal()
             true
         } finally {
-            analysisMutex.unlock()
+            GemmaCoordinator.mutex.unlock()
         }
     }
 }
