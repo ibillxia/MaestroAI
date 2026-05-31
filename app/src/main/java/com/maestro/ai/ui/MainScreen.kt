@@ -27,7 +27,11 @@ import com.maestro.ai.ui.discover.PromptedRecScreen
 import com.maestro.ai.ui.discover.SceneRecScreen
 import com.maestro.ai.ui.player.MiniPlayerBar
 import com.maestro.ai.ui.player.PlayerScreen
+import com.maestro.ai.ui.profile.LocalMusicScreen
 import com.maestro.ai.ui.profile.ProfileScreen
+import com.maestro.ai.ui.profile.RecentPlaysScreen
+import com.maestro.ai.ui.profile.SettingsScreen
+import com.maestro.ai.ui.profile.WeeklyReportScreen
 import com.maestro.ai.ui.recommend.RecommendScreen
 
 enum class BottomTab(
@@ -146,7 +150,26 @@ fun MainScreen() {
                 DjModeScreen(onBack = { navController.navigateUp() })
             }
             composable("profile") {
-                ProfileScreen()
+                ProfileScreen(
+                    onOpenSettings = { navController.navigate("profile/settings") },
+                    onOpenLocalMusic = { navController.navigate("profile/local-music") },
+                    onOpenRecentPlays = { navController.navigate("profile/recent") }
+                )
+            }
+            composable("profile/settings") {
+                SettingsScreen(onBack = { navController.navigateUp() })
+            }
+            composable("profile/local-music") {
+                LocalMusicScreen(onBack = { navController.navigateUp() })
+            }
+            composable("profile/recent") {
+                RecentPlaysScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenReport = { navController.navigate("profile/recent/report") }
+                )
+            }
+            composable("profile/recent/report") {
+                WeeklyReportScreen(onBack = { navController.navigateUp() })
             }
         }
     }
