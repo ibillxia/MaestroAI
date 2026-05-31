@@ -64,7 +64,7 @@ fun RecommendScreen() {
     val repository = remember { MusicRepository() }
 
     // Try loading from disk on first composition
-    remember { RecommendCache.initFromDisk() }
+    LaunchedEffect(Unit) { RecommendCache.initFromDisk() }
 
     var playlists by remember { mutableStateOf(RecommendCache.playlists) }
     var newSongs by remember { mutableStateOf(RecommendCache.newSongs) }
