@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.maestro.ai.data.PrefsManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -17,6 +18,7 @@ class TtsHelper(context: Context) {
 
     companion object {
         private const val TAG = "TtsHelper"
+        private const val MAX_WAIT_MS = 5000L // Max wait for TTS engine init
     }
 
     private var tts: TextToSpeech? = null
@@ -39,6 +41,16 @@ class TtsHelper(context: Context) {
         tts?.language = locale
     }
 
+    /** Wait for TTS engine to be ready (up to MAX_WAIT_MS). */
+    private suspend fun awaitReady(): Boolean {
+        if (ready) return true
+        val start = System.currentTimeMillis()
+        while (!ready && System.currentTimeMillis() - start < MAX_WAIT_MS) {
+            delay(100)
+        }
+        return ready
+    }
+
     fun speak(text: String) {
         if (!ready) return
         updateLanguage()
@@ -47,9 +59,13 @@ class TtsHelper(context: Context) {
 
     /**
      * Speak text and suspend until TTS finishes or is cancelled.
+     * Waits for TTS engine initialization if needed.
      */
     suspend fun speakAndWait(text: String): Boolean {
-        if (!ready) return false
+        if (!awaitReady()) {
+            Log.w(TAG, "TTS not ready after waiting, skipping: $text")
+            return false
+        }
         updateLanguage()
         val id = "maestro_tts_${System.currentTimeMillis()}"
 

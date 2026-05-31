@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.maestro.ai.ai.DjBrain
+import com.maestro.ai.ai.Gemma4Client
 import com.maestro.ai.ai.TtsHelper
 import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
@@ -41,6 +42,23 @@ fun DjModeScreen(onBack: () -> Unit) {
     val djBrain = remember { DjBrain() }
     val ttsHelper = remember { TtsHelper(context) }
     val repository = remember { MusicRepository() }
+    val gemmaClient = remember { Gemma4Client() }
+
+    // Initialize Gemma model for DJ commentary
+    LaunchedEffect(Unit) {
+        launch(Dispatchers.IO) {
+            try {
+                val customDir = PrefsManager.modelDir.takeIf { it.isNotBlank() }
+                if (Gemma4Client.isModelAvailable(false, context, customDir) ||
+                    Gemma4Client.isModelAvailable(true, context, customDir)) {
+                    val useFull = !Gemma4Client.isModelAvailable(false, context, customDir)
+                    gemmaClient.initModel(context, useFull, customDir, PrefsManager.isEnglish)
+                }
+            } catch (e: Exception) {
+                Log.w("DjMode", "Gemma init skipped: ${e.message}")
+            }
+        }
+    }
 
     // Load DJ queue: persisted > current playlist > empty
     var djQueue by remember {
@@ -72,6 +90,7 @@ fun DjModeScreen(onBack: () -> Unit) {
             djJob?.cancel()
             ttsHelper.stop()
             ttsHelper.release()
+            gemmaClient.releaseIfIdle()
         }
     }
 
@@ -79,14 +98,27 @@ fun DjModeScreen(onBack: () -> Unit) {
         if (djQueue.isEmpty()) return
         isDjActive = true
         currentQueueIndex = 0
-        djState = DjState.PLAYING_SONG
 
         djJob = scope.launch {
             while (isActive && isDjActive && currentQueueIndex < djQueue.size) {
                 val currentSong = djQueue[currentQueueIndex]
-                djState = DjState.PLAYING_SONG
 
-                // Play current song
+                // DJ introduces the song BEFORE playing it
+                djState = DjState.DJ_TALKING
+                val prevSong = if (currentQueueIndex > 0) djQueue[currentQueueIndex - 1] else null
+                val introScript = if (currentQueueIndex == 0) {
+                    djBrain.generateIntro(currentSong, gemmaClient.takeIf { it.isInitialized })
+                } else {
+                    djBrain.generateScript(prevSong, currentSong, gemmaClient.takeIf { it.isInitialized })
+                }
+                currentDjScript = introScript
+                ttsHelper.speakAndWait(introScript)
+
+                if (!isDjActive || !isActive) break
+
+                // Play the song after DJ intro
+                djState = DjState.PLAYING_SONG
+                currentDjScript = ""
                 MusicPlayerManager.play(currentSong, djQueue)
 
                 // Wait for song to finish (poll every 500ms)
@@ -103,18 +135,7 @@ fun DjModeScreen(onBack: () -> Unit) {
 
                 if (!isDjActive || !isActive) break
 
-                // DJ commentary before next song
-                val nextIndex = currentQueueIndex + 1
-                if (nextIndex < djQueue.size) {
-                    djState = DjState.DJ_TALKING
-                    val nextSong = djQueue[nextIndex]
-                    val script = djBrain.generateScript(currentSong, nextSong, null)
-                    currentDjScript = script
-                    ttsHelper.speakAndWait(script)
-                    currentQueueIndex = nextIndex
-                } else {
-                    break // Queue finished
-                }
+                currentQueueIndex++
             }
 
             isDjActive = false
@@ -207,35 +228,35 @@ fun DjModeScreen(onBack: () -> Unit) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!isDjActive) {
                         Button(onClick = { startDj() }, modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(50), enabled = djQueue.size >= 2) {
                             Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(S.startDj)
+                            Spacer(Modifier.width(4.dp))
+                            Text(S.startDj, maxLines = 1)
                         }
                     } else {
                         OutlinedButton(onClick = { stopDj() }, modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(50)) {
                             Icon(Icons.Filled.Stop, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(S.stopDj)
+                            Spacer(Modifier.width(4.dp))
+                            Text(S.stopDj, maxLines = 1)
                         }
                     }
                     OutlinedButton(onClick = { showSearch = !showSearch },
                         shape = RoundedCornerShape(50)) {
                         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(S.addSongs, fontSize = 13.sp)
+                        Text(S.addSongs, fontSize = 13.sp, maxLines = 1)
                     }
                     if (djQueue.isNotEmpty() && !isDjActive) {
                         OutlinedButton(onClick = { djQueue = emptyList() },
                             shape = RoundedCornerShape(50)) {
                             Icon(Icons.Filled.DeleteSweep, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(S.clear, fontSize = 13.sp)
+                            Text(S.clear, fontSize = 13.sp, maxLines = 1)
                         }
                     }
                 }
@@ -281,6 +302,17 @@ fun DjModeScreen(onBack: () -> Unit) {
                                     TextButton(onClick = {
                                         if (djQueue.none { it.id == song.id }) {
                                             djQueue = djQueue + song
+                                            // Generate and speak a brief intro for the added song
+                                            if (!isDjActive) {
+                                                scope.launch {
+                                                    val intro = djBrain.generateIntro(song, gemmaClient.takeIf { it.isInitialized })
+                                                    currentDjScript = intro
+                                                    djState = DjState.DJ_TALKING
+                                                    ttsHelper.speakAndWait(intro)
+                                                    djState = DjState.IDLE
+                                                    currentDjScript = ""
+                                                }
+                                            }
                                         }
                                     }) { Text(S.add, fontSize = 12.sp) }
                                 }

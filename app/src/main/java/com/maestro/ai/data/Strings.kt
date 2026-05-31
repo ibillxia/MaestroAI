@@ -82,9 +82,9 @@ object S {
 
     // ─── DJ Mode ───
     val djQueue get() = if (isEn) "DJ Queue" else "DJ 队列"
-    val startDj get() = if (isEn) "Start DJ" else "开始 DJ"
-    val stopDj get() = if (isEn) "Stop DJ" else "停止 DJ"
-    val addSongs get() = if (isEn) "Add Songs" else "添加歌曲"
+    val startDj get() = if (isEn) "Start" else "开始"
+    val stopDj get() = if (isEn) "Stop" else "停止"
+    val addSongs get() = if (isEn) "Add" else "添加"
     val djIdle get() = if (isEn) "Add songs and start the DJ!" else "添加歌曲后开始 DJ 模式！"
     val djPlaying get() = if (isEn) "Now Playing" else "正在播放"
     val djTalking get() = if (isEn) "DJ is talking..." else "DJ 口播中..."
