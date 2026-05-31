@@ -6,9 +6,12 @@ AI-powered music discovery app for Android. Combines on-device Gemma 4 multimoda
 
 ### Three-Tab Design
 
-- **推荐 (Recommend)** — Genre-based playlists via Last.fm tags + trending songs from Deezer charts, with iTunes search fallback
+- **推荐 (Recommend)** — Personalized **For You** section (genres + artist similar picks driven by your local music portrait), Last.fm tag playlists, and Deezer trending charts. Empty playlist covers auto-fill from the first track.
 - **发现 (Discover)** — Three AI-powered music discovery modes (see below)
-- **我的 (Profile)** — Settings (language, Gemma model, Last.fm API key), local music scanning, play history (persisted, 1000 songs)
+- **我的 (Profile)** — Three sub-pages:
+  - **设置 (Settings)** — language, Gemma model paths, Last.fm API key, music data sources
+  - **本地音乐 (Local Music)** — scan device audio + generate a multi-dimensional **Music Portrait** (top genres, languages, artists)
+  - **最近播放 (Recent Plays)** — timestamped play history (5,000-song cap) + weekly listening report with shareable PNG cards
 
 ### Discover: Three AI Music Discovery Modes
 
@@ -19,7 +22,33 @@ Camera + microphone + GPS sense your environment in real time. On-device Gemma 4
 Chat-based interface — describe what you want to hear via text or voice input (Android SpeechRecognizer). AI extracts intent and searches for matching tracks. Supports multi-turn conversation ("换个快节奏的", "要英文歌").
 
 **3. AI Radio DJ**
-AI DJ hosts your playlist with personalized commentary between songs. After each track, Gemma 4 generates a 10-15 second DJ script (song background, why it was recommended), spoken via Android TTS. Queue persists across sessions.
+AI DJ hosts your playlist with personalized commentary. The DJ now opens each song with a 1–2 sentence intro before it plays (Gemma-generated when the model is loaded, with bilingual template fallbacks), then transitions between tracks with longer commentary. Adding a song outside an active session also triggers an immediate intro. TTS waits up to 5s for engine init, so opening the screen and tapping play "just works."
+
+### Music Portrait (本地音乐画像)
+
+After scanning your local library, generate a music portrait that summarizes your taste across four dimensions:
+
+- **Overview** — total songs, unique artists, total listening hours
+- **Language Distribution** — Chinese / English / Japanese / Korean / Other (CJK rule-based detection)
+- **Top Genres** — top 5 genres, primary tag per artist via **Last.fm** with **on-device Gemma fallback**, results cached per-artist for re-runs
+- **Top Artists** — top 10 artists by song count, with cover art from Last.fm
+
+The portrait drives the **For You** section on the Recommend tab — top genres become tag-driven playlists, top artists become "similar picks" lists via `artist.getsimilar` + `artist.getTopTracks`. Generation runs on a background coroutine with live progress + ETA; concurrency with Scene Rec is coordinated by a global Gemma mutex so only one feature uses the engine at a time.
+
+### Weekly Listening Report (听歌周报)
+
+The Recent Plays sub-page surfaces a weekly report for the current ISO calendar week (Mon → Sun, local time) and the past 3 weeks via filter chips. Each report aggregates 8 dimensions:
+
+1. Total plays + listening minutes
+2. Top 5 songs
+3. Top 5 artists (with cover art)
+4. Top 3 genres + language distribution (reuses the artist-tag cache from the music portrait)
+5. New artists this week (first-time plays vs. last week)
+6. Hourly listening distribution (24-hour bar chart)
+7. **Weekly keyword** — a 4-CJK-char / 12-ASCII-char mood label (Gemma-generated, with `<时段><流派>` template fallback like "深夜民谣" / "Late Night Folk")
+8. Delta vs. last week (play count %, new artist count)
+
+Tap **Share Card** in the top-right of the weekly report to render a full 9:16 portrait PNG with gradient background (mood-aware palette), watermark, and key stats. Save to `Pictures/MaestroAI/` via `MediaStore` (Android 10+) or share via `ACTION_SEND`.
 
 ### Music Playback
 
@@ -27,7 +56,8 @@ ExoPlayer (Media3) plays both 30-second API previews and full local audio files.
 - Persistent mini player bar across all tabs with progress indicator
 - Full-screen player with album art, seek bar, skip controls
 - **Playlist sheet**: tap queue icon on mini player to view current playlist + last 3 historical playlists
-- All playlists and history persisted to disk
+- All playlists and history (timestamped, 5,000-song cap) persisted to disk
+- Coil 3 image cache configured globally — 25% memory + 100MB disk for fewer repeated downloads
 
 ### Local Music
 
@@ -98,49 +128,75 @@ All user data persisted via SharedPreferences + Gson:
 
 | Data | Max Size | Survives Restart |
 |------|---------|-----------------|
-| Play history | 1000 songs | Yes |
+| Play history (timestamped, `play_history_v2`) | 5,000 entries | Yes |
 | Current playlist | Unlimited | Yes |
 | Recent playlists | 3 lists | Yes |
 | DJ queue | Unlimited | Yes |
 | Local music cache | Unlimited | Yes |
 | Recommend cache | Session | Yes |
+| Music portrait (genres / languages / top artists) | 1 snapshot | Yes |
+| Artist tag cache (Last.fm + Gemma fallback) | Per artist | Yes |
+| Weekly report cache | Per week | Yes |
 | Settings | - | Yes |
+
+Legacy `play_history` (untimestamped) is auto-migrated to `play_history_v2` once on first launch — old entries are flagged `LEGACY_TIMESTAMP` and excluded from time-window aggregations like the weekly report.
 
 ## Architecture
 
 ```
 com.maestro.ai/
 ├── ai/
-│   ├── Gemma4Client              # LiteRT-LM wrapper (bilingual prompts)
+│   ├── Gemma4Client              # LiteRT-LM wrapper (bilingual prompts) — image + text
+│   ├── GemmaCoordinator          # Global mutex (Scene / Portrait / Weekly owners)
+│   ├── GemmaPortraitClient       # Text-only inference: artist genre + weekly keyword
+│   ├── MusicPortraitGenerator    # Last.fm enrich + Gemma fallback + aggregate (Progress flow)
+│   ├── WeeklyReportGenerator     # Aggregate 1 ISO calendar week + Gemma keyword
+│   ├── ShareCardRenderer         # Compose GraphicsLayer → PNG → FileProvider/MediaStore
 │   ├── SceneAnalyzer             # CameraX 16×16 change detection
 │   ├── AudioAnalyzer             # Mic RMS/ZCR feature extraction
 │   ├── LocationWeatherHelper     # GPS + wttr.in weather
 │   ├── SceneMusicRecommender     # Scene → keywords → music search
 │   ├── ChatRecommender           # Multi-turn chat → keyword extraction
-│   ├── DjBrain                   # DJ script generation (Gemma + templates)
-│   ├── TtsHelper                 # Android TTS wrapper (bilingual)
+│   ├── DjBrain                   # DJ scripts + per-song intros (Gemma + templates)
+│   ├── TtsHelper                 # Android TTS wrapper, awaits engine init up to 5s
 │   └── StoragePathUtil           # SAF URI → filesystem path
 ├── data/
-│   ├── PrefsManager              # All persistence (Gson + SharedPrefs)
-│   ├── Strings (S)               # i18n (60+ bilingual strings)
-│   ├── api/MusicApi              # ITunesApi + DeezerApi + LastFmApi
-│   ├── model/Song                # Song, Playlist data classes
+│   ├── PrefsManager              # All persistence (Gson + SharedPrefs) + v2 migration
+│   ├── Strings (S)               # i18n (150+ bilingual strings)
+│   ├── api/MusicApi              # ITunesApi + DeezerApi + LastFmApi (incl. artist endpoints)
+│   ├── model/
+│   │   ├── Song / Playlist
+│   │   ├── PlayHistoryEntry      # song + playedAt timestamp + isLegacy helper
+│   │   ├── ArtistTagCacheEntry   # genres + cover + source (LASTFM/GEMMA/UNKNOWN)
+│   │   ├── MusicPortrait         # totals + lang/genre/artist stats + coverage
+│   │   └── WeeklyReport          # 8-dimension aggregate + delta-vs-last-week
 │   └── repository/
-│       ├── MusicRepository       # 3-tier search (local → iTunes → Deezer)
+│       ├── MusicRepository       # 3-tier search (local → iTunes → Deezer) + For You
+│       │                         #   getForYouGenrePlaylists / ArtistPlaylists
+│       │                         #   getSimilarArtistTracks (artist.getsimilar + getTopTracks)
+│       │                         #   negative-id routing in getPlaylistSongs
 │       └── LocalMusicScanner     # MediaStore audio scanning
 ├── player/
-│   └── MusicPlayerManager        # ExoPlayer singleton + auto-persist
+│   └── MusicPlayerManager        # ExoPlayer singleton + timestamped history + auto-persist
 └── ui/
-    ├── MainScreen                # NavHost (6 routes) + bottom tabs
+    ├── MainScreen                # NavHost (10 routes) + bottom tabs
     ├── discover/
     │   ├── DiscoverScreen        # Feature list (3 cards)
     │   ├── SceneRecScreen        # Camera AI scene analysis
     │   ├── PromptedRecScreen     # Chat + voice input
-    │   └── DjModeScreen          # AI Radio DJ + queue
+    │   └── DjModeScreen          # AI Radio DJ + queue (uses Gemma4Client + DjBrain.generateIntro)
     ├── recommend/
-    │   └── RecommendScreen       # Playlists + trending (cached)
+    │   └── RecommendScreen       # For You + Last.fm playlists + trending (cached)
     ├── profile/
-    │   └── ProfileScreen         # Settings + local music + history
+    │   ├── ProfileScreen         # Slim — 3-row navigation page
+    │   ├── SettingsScreen        # Language / Gemma path / Last.fm key / API sources
+    │   ├── LocalMusicScreen      # Scan + portrait generation (progress + ETA)
+    │   ├── RecentPlaysScreen     # Filtered history + weekly report entry card
+    │   ├── WeeklyReportScreen    # Multi-week chips + 8-dim report + share button
+    │   ├── ShareCardSheet        # 9:16 BottomSheet preview + save / share
+    │   └── components/
+    │       ├── PortraitDashboard # Overview / language / genre / top-artists cards
+    │       └── WeeklyReportCard  # WeeklyKeywordCard + HourlyChart
     └── player/
         ├── MiniPlayerBar         # Mini player + playlist sheet
         └── PlayerScreen          # Full-screen player
@@ -150,3 +206,9 @@ com.maestro.ai/
 
 - Scene analysis architecture inspired by [VisionAI-Companion](https://github.com/user/VisionAI-Companion)
 - Music data: iTunes Search API, Deezer API, Last.fm API
+
+## Design Docs
+
+- `docs/api-research.md` — iTunes / Deezer / Last.fm / wttr.in API field reference
+- `docs/superpowers/specs/2026-05-31-profile-restructure-portrait-weekly-report-design.md` — spec for the profile restructure, music portrait, and weekly report features
+- `docs/superpowers/plans/2026-05-31-profile-restructure-portrait-weekly-report.md` — 25-task implementation plan for the same
