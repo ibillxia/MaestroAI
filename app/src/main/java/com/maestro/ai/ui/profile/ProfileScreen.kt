@@ -47,7 +47,7 @@ import java.util.Locale
 @Composable
 fun ProfileScreen() {
     val context = LocalContext.current
-    val history by MusicPlayerManager.history.collectAsState()
+    val history by MusicPlayerManager.historySongs.collectAsState()
     val scope = rememberCoroutineScope()
 
     // Audio permission for local scanning
