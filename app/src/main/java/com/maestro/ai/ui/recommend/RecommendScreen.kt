@@ -88,9 +88,20 @@ fun RecommendScreen() {
             try {
                 val p = repository.getRecommendedPlaylists(6)
                 val ns = repository.getNewSongs(20)
-                playlists = p
+                // Enrich playlists with cover from first song if missing
+                val enrichedPlaylists = p.map { playlist ->
+                    if (playlist.coverUrl.isNotBlank()) playlist
+                    else {
+                        try {
+                            val songs = repository.getPlaylistSongs(playlist.id)
+                            val cover = songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: ""
+                            playlist.copy(coverUrl = cover, songs = songs)
+                        } catch (_: Exception) { playlist }
+                    }
+                }
+                playlists = enrichedPlaylists
                 newSongs = ns
-                RecommendCache.playlists = p
+                RecommendCache.playlists = enrichedPlaylists
                 RecommendCache.newSongs = ns
                 RecommendCache.loaded = true
                 RecommendCache.saveToDisk()
@@ -255,6 +266,18 @@ fun RecommendScreen() {
                                     val songs = repository.getPlaylistSongs(playlist.id)
                                     selectedPlaylistSongs = songs
                                     loadingPlaylist = false
+                                    // Update playlist cover if empty
+                                    if (playlist.coverUrl.isBlank()) {
+                                        val cover = songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+                                        if (!cover.isNullOrBlank()) {
+                                            val updated = playlists.map {
+                                                if (it.id == playlist.id) it.copy(coverUrl = cover) else it
+                                            }
+                                            playlists = updated
+                                            RecommendCache.playlists = updated
+                                            RecommendCache.saveToDisk()
+                                        }
+                                    }
                                 }
                             }
                         )
@@ -323,15 +346,32 @@ private fun PlaylistCard(playlist: Playlist, onClick: () -> Unit) {
         )
     ) {
         Column {
-            AsyncImage(
-                model = playlist.coverUrl,
-                contentDescription = playlist.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
-                contentScale = ContentScale.Crop
-            )
+            if (playlist.coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = playlist.coverUrl,
+                    contentDescription = playlist.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.MusicNote, null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
+            }
             Text(
                 playlist.name,
                 modifier = Modifier.padding(8.dp),
