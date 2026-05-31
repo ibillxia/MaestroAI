@@ -35,6 +35,9 @@ import kotlinx.coroutines.launch
 private object RecommendCache {
     var playlists: List<Playlist> = emptyList()
     var newSongs: List<Song> = emptyList()
+    var forYouGenrePlaylists: List<Playlist> = emptyList()
+    var forYouArtistPlaylists: List<Playlist> = emptyList()
+    var forYouPortraitGeneratedAt: Long = 0L
     var loaded: Boolean = false
 
     fun initFromDisk() {
@@ -68,6 +71,11 @@ fun RecommendScreen() {
     var isLoading by remember { mutableStateOf(!RecommendCache.loaded) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    // For You state
+    var forYouGenres by remember { mutableStateOf(RecommendCache.forYouGenrePlaylists) }
+    var forYouArtists by remember { mutableStateOf(RecommendCache.forYouArtistPlaylists) }
+    var showApiKeyHint by remember { mutableStateOf(false) }
+
     // Selected playlist songs
     var selectedPlaylistSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var selectedPlaylistName by remember { mutableStateOf<String?>(null) }
@@ -94,9 +102,29 @@ fun RecommendScreen() {
         }
     }
 
-    // Only auto-load on first launch if cache is empty
+    // Auto-load on first launch if cache is empty + load For You from portrait
     LaunchedEffect(Unit) {
         if (!RecommendCache.loaded) loadData()
+
+        val portrait = PrefsManager.loadMusicPortrait()
+        when {
+            portrait != null && MusicRepository.lastFmApiKey.isNotBlank() -> {
+                if (RecommendCache.forYouPortraitGeneratedAt != portrait.generatedAt
+                    || RecommendCache.forYouGenrePlaylists.isEmpty()) {
+                    val genres = repository.getForYouGenrePlaylists(portrait, max = 3)
+                    val artists = repository.getForYouArtistPlaylists(portrait, max = 3)
+                    forYouGenres = genres
+                    forYouArtists = artists
+                    RecommendCache.forYouGenrePlaylists = genres
+                    RecommendCache.forYouArtistPlaylists = artists
+                    RecommendCache.forYouPortraitGeneratedAt = portrait.generatedAt
+                }
+            }
+            portrait != null && MusicRepository.lastFmApiKey.isBlank() -> {
+                showApiKeyHint = true
+            }
+            else -> Unit
+        }
     }
 
     LazyColumn(
@@ -153,6 +181,52 @@ fun RecommendScreen() {
                 }
             }
             return@LazyColumn
+        }
+
+        // ─── "For You" section (portrait-driven) ───
+        if (forYouGenres.isNotEmpty() || forYouArtists.isNotEmpty()) {
+            item {
+                Text(
+                    S.forYou,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(forYouGenres + forYouArtists) { playlist ->
+                        PlaylistCard(
+                            playlist = playlist,
+                            onClick = {
+                                loadingPlaylist = true
+                                selectedPlaylistName = playlist.name
+                                scope.launch {
+                                    val songs = repository.getPlaylistSongs(playlist.id)
+                                    selectedPlaylistSongs = songs
+                                    loadingPlaylist = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        } else if (showApiKeyHint) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(S.forYouNeedApiKey, fontSize = 12.sp,
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
 
         // Recommended playlists section
