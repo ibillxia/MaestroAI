@@ -241,7 +241,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                 Column {
                     if (cameraPermission.status.isGranted && isAnalyzing) {
                         Box(modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))) {
+                            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
                             AndroidView(factory = { ctx ->
                                 PreviewView(ctx).also { pv ->
                                     pv.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -272,7 +272,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         }
                     } else {
                         Box(modifier = Modifier.fillMaxWidth().height(180.dp)
-                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                             .background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Filled.CameraAlt, null, modifier = Modifier.size(48.dp),
