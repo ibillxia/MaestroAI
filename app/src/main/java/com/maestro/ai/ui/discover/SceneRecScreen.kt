@@ -191,7 +191,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
             val needs = !cameraPermission.status.isGranted || !audioPermission.status.isGranted || !locationPermission.status.isGranted
             if (needs) {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(S.needPermissions, style = MaterialTheme.typography.titleSmall,
@@ -218,7 +218,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
         if (currentCity.isNotBlank()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
                     Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.LocationOn, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
@@ -236,7 +236,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
         // Camera preview + controls
         item {
             Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column {
                     if (cameraPermission.status.isGranted && isAnalyzing) {
@@ -261,7 +261,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                             }, modifier = Modifier.fillMaxSize())
                             if (isSceneProcessing) {
                                 Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), MaterialTheme.shapes.medium)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         CircularProgressIndicator(modifier = Modifier.size(12.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 1.5.dp)
@@ -313,7 +313,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
         if (showManualInput) {
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(S.manualScene, style = MaterialTheme.typography.titleSmall,
@@ -326,7 +326,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         OutlinedTextField(value = manualQuery, onValueChange = { manualQuery = it },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text(S.manualPlaceholder, fontSize = 13.sp) },
-                            singleLine = true, shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyMedium)
+                            singleLine = true, shape = MaterialTheme.shapes.small, textStyle = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = {
                             if (manualQuery.isNotBlank()) {
@@ -347,7 +347,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
         if (sceneText.isNotBlank()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -369,7 +369,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 sceneKeywords.take(5).forEach { kw ->
-                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                                         Text(kw, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 }
@@ -394,7 +394,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
         if (errorText != null) {
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Text(errorText!!, modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)

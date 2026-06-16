@@ -29,6 +29,7 @@ import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Song
 import com.maestro.ai.data.repository.MusicRepository
 import com.maestro.ai.player.MusicPlayerManager
+import com.maestro.ai.ui.theme.MaestroShapes
 import kotlinx.coroutines.*
 
 private enum class DjState { IDLE, PLAYING_SONG, DJ_TALKING }
@@ -180,7 +181,7 @@ fun DjModeScreen(onBack: () -> Unit) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
                         containerColor = when (djState) {
                             DjState.DJ_TALKING -> MaterialTheme.colorScheme.primaryContainer
@@ -266,7 +267,7 @@ fun DjModeScreen(onBack: () -> Unit) {
             if (showSearch) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,7 +275,7 @@ fun DjModeScreen(onBack: () -> Unit) {
                                     value = searchQuery, onValueChange = { searchQuery = it },
                                     modifier = Modifier.weight(1f),
                                     placeholder = { Text(S.searchSongs, fontSize = 13.sp) },
-                                    singleLine = true, shape = RoundedCornerShape(20.dp),
+                                    singleLine = true, shape = MaterialTheme.shapes.medium,
                                     textStyle = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.width(8.dp))
                                 FilledIconButton(onClick = { searchSongs(searchQuery) },
@@ -289,7 +290,7 @@ fun DjModeScreen(onBack: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically) {
                                     if (song.coverUrl.isNotBlank()) {
                                         AsyncImage(model = song.coverUrl, contentDescription = null,
-                                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
+                                            modifier = Modifier.size(36.dp).clip(MaestroShapes.thumbnail),
                                             contentScale = ContentScale.Crop)
                                     }
                                     Spacer(Modifier.width(10.dp))
@@ -354,7 +355,7 @@ fun DjModeScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (song.coverUrl.isNotBlank()) {
                             AsyncImage(model = song.coverUrl, contentDescription = null,
-                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
+                                modifier = Modifier.size(40.dp).clip(MaestroShapes.thumbnail),
                                 contentScale = ContentScale.Crop)
                         }
                         Spacer(Modifier.width(10.dp))

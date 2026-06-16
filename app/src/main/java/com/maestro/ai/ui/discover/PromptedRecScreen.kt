@@ -225,7 +225,7 @@ private fun SongCards(songs: List<Song>) {
         items(songs) { song ->
             Card(
                 modifier = Modifier.width(150.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 onClick = { MusicPlayerManager.play(song, songs) }
             ) {
