@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -27,6 +29,10 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -116,6 +122,7 @@ private fun Modifier.drawWithBloom(
 
 /**
  * Spring 反馈点击 — 替代 `clickable` + ripple。按下时 scale 1.0→0.96,松手回弹。
+ * 通过 `semantics { role = Button }` + `onClick` 保留 TalkBack/无障碍点击。
  */
 @Composable
 fun Modifier.springClick(
@@ -123,9 +130,21 @@ fun Modifier.springClick(
     onClick: () -> Unit,
 ): Modifier = composed {
     val scale = remember { Animatable(1f) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
     this
         .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            onClick(label = null) {
+                if (enabled) {
+                    currentOnClick()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
         .pointerInput(enabled) {
             if (!enabled) return@pointerInput
             detectTapGestures(
@@ -133,7 +152,7 @@ fun Modifier.springClick(
                     scope.launch { scale.animateTo(0.96f, MaestroMotion.springBouncy) }
                     val released = tryAwaitRelease()
                     scope.launch { scale.animateTo(1f, MaestroMotion.springBouncy) }
-                    if (released) onClick()
+                    if (released) currentOnClick()
                 },
             )
         }
