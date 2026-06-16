@@ -11,6 +11,7 @@
         android:pathData="M36.72,71.28 Q45.36,32.4 54,58.32 Q62.64,32.4 71.28,71.28"
         android:strokeWidth="6"
         android:strokeLineCap="round"
+        android:strokeLineJoin="round"
         android:fillColor="@android:color/transparent">
         <aapt:attr name="android:strokeColor">
             <gradient
