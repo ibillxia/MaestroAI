@@ -35,7 +35,6 @@ import com.maestro.ai.ui.profile.SettingsScreen
 import com.maestro.ai.ui.profile.WeeklyReportScreen
 import com.maestro.ai.ui.recommend.RecommendScreen
 import com.maestro.ai.ui.theme.bloomBackground
-import com.maestro.ai.ui.theme.glassSurface
 
 enum class BottomTab(
     val route: String,
@@ -89,8 +88,7 @@ fun MainScreen() {
                         MiniPlayerBar(onTap = { showFullPlayer = true })
                     }
                     NavigationBar(
-                        modifier = Modifier.glassSurface(cornerRadius = 0.dp),
-                        containerColor = Color.Transparent,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
                         BottomTab.entries.forEach { tab ->
