@@ -23,7 +23,6 @@ import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Song
 import com.maestro.ai.player.MusicPlayerManager
 import com.maestro.ai.ui.theme.MaestroShapes
-import com.maestro.ai.ui.theme.glassSurface
 import com.maestro.ai.ui.theme.springClick
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,7 +37,7 @@ fun MiniPlayerBar(onTap: () -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(cornerRadius = 0.dp)
+            .background(MaterialTheme.colorScheme.surface)
             .springClick(onClick = onTap)
     ) {
         LinearProgressIndicator(
