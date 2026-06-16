@@ -1,14 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:translateX="27"
-        android:translateY="27">
-        <!-- Music note icon -->
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M42,12L42,38.4C40.8,37.6 39.2,37 37.5,37C33.4,37 30,39.9 30,43.5C30,47.1 33.4,50 37.5,50C41.6,50 45,47.1 45,43.5L45,20L52,20L52,12L42,12Z"/>
-    </group>
+
+    <!-- M 笔画(渐变描边) -->
+    <path
+        android:pathData="M36.72,71.28 Q45.36,32.4 54,58.32 Q62.64,32.4 71.28,71.28"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="36" android:startY="54"
+                android:endX="72"   android:endY="54">
+                <item android:offset="0.0"  android:color="#FF00E0FF"/>
+                <item android:offset="0.55" android:color="#FFB388FF"/>
+                <item android:offset="1.0"  android:color="#FFFF7EB8"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 棒头光点(右脚,实心白) -->
+    <path
+        android:pathData="M71.28,71.28 m -5,0 a 5,5 0 1,0 10,0 a 5,5 0 1,0 -10,0"
+        android:fillColor="#FFFFFFFF"/>
+
+    <!-- 棒头外圈光晕(粉色描边) -->
+    <path
+        android:pathData="M71.28,71.28 m -8,0 a 8,8 0 1,0 16,0 a 8,8 0 1,0 -16,0"
+        android:strokeWidth="1.4"
+        android:strokeColor="#B3FF7EB8"
+        android:fillColor="@android:color/transparent"/>
 </vector>
