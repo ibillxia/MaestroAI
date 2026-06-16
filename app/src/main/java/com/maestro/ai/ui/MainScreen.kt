@@ -1,6 +1,7 @@
 package com.maestro.ai.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
@@ -11,6 +12,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,8 @@ import com.maestro.ai.ui.profile.RecentPlaysScreen
 import com.maestro.ai.ui.profile.SettingsScreen
 import com.maestro.ai.ui.profile.WeeklyReportScreen
 import com.maestro.ai.ui.recommend.RecommendScreen
+import com.maestro.ai.ui.theme.bloomBackground
+import com.maestro.ai.ui.theme.glassSurface
 
 enum class BottomTab(
     val route: String,
@@ -73,6 +77,12 @@ fun MainScreen() {
     val showBottomBar = currentRoute in listOf("recommend", "discover", "profile")
 
     Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .bloomBackground(
+                breathing = currentRoute?.startsWith("profile") != true
+            ),
+        containerColor = Color.Transparent,
         bottomBar = {
             if (showBottomBar) {
                 Column {
@@ -80,7 +90,8 @@ fun MainScreen() {
                         MiniPlayerBar(onTap = { showFullPlayer = true })
                     }
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.glassSurface(cornerRadius = 0.dp),
+                        containerColor = Color.Transparent,
                         tonalElevation = 0.dp
                     ) {
                         BottomTab.entries.forEach { tab ->
