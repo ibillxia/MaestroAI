@@ -1,10 +1,8 @@
 package com.maestro.ai.ui.discover
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,6 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maestro.ai.data.S
+import com.maestro.ai.ui.theme.FluidGradientCool
+import com.maestro.ai.ui.theme.FluidGradientMid
+import com.maestro.ai.ui.theme.FluidGradientWarm
+import com.maestro.ai.ui.theme.springClick
 
 @Composable
 fun DiscoverListScreen(
@@ -46,7 +48,7 @@ fun DiscoverListScreen(
                 icon = Icons.Filled.CameraAlt,
                 title = S.sceneRec,
                 description = S.sceneRecDesc,
-                gradient = listOf(Color(0xFF6366F1), Color(0xFF8B5CF6)),
+                brush = FluidGradientCool,
                 onClick = onNavigateScene
             )
         }
@@ -57,7 +59,7 @@ fun DiscoverListScreen(
                 icon = Icons.Filled.Chat,
                 title = S.promptedRec,
                 description = S.promptedRecDesc,
-                gradient = listOf(Color(0xFF06B6D4), Color(0xFF3B82F6)),
+                brush = FluidGradientMid,
                 onClick = onNavigateChat
             )
         }
@@ -68,7 +70,7 @@ fun DiscoverListScreen(
                 icon = Icons.Filled.Radio,
                 title = S.aiRadioDj,
                 description = S.aiRadioDjDesc,
-                gradient = listOf(Color(0xFFF59E0B), Color(0xFFEF4444)),
+                brush = FluidGradientWarm,
                 onClick = onNavigateDj
             )
         }
@@ -80,28 +82,28 @@ private fun FeatureCard(
     icon: ImageVector,
     title: String,
     description: String,
-    gradient: List<Color>,
+    brush: Brush,
     onClick: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
+            .springClick(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(gradient))
+                .background(brush)
                 .padding(24.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .background(Color.White.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
