@@ -1,10 +1,8 @@
 package com.maestro.ai.ui.profile
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.repository.LocalMusicScanner
+import com.maestro.ai.ui.theme.springClick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,7 +48,7 @@ fun ProfileScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +79,7 @@ private fun ProfileNavRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String, subtitle: String, onClick: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth().clickable { onClick() }
+    Row(modifier = Modifier.fillMaxWidth().springClick(onClick = onClick)
         .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
