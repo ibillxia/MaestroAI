@@ -3,7 +3,6 @@ package com.maestro.ai.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.maestro.ai.data.S
 import com.maestro.ai.player.MusicPlayerManager
+import com.maestro.ai.ui.theme.MaestroShapes
 
 @Composable
 fun PlayerScreen(onDismiss: () -> Unit) {
@@ -69,7 +69,7 @@ fun PlayerScreen(onDismiss: () -> Unit) {
                 contentDescription = "Album art",
                 modifier = Modifier
                     .size(280.dp)
-                    .clip(RoundedCornerShape(20.dp)),
+                    .clip(MaestroShapes.albumLarge),
                 contentScale = ContentScale.Crop,
             )
 

@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,6 +22,9 @@ import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Song
 import com.maestro.ai.player.MusicPlayerManager
+import com.maestro.ai.ui.theme.MaestroShapes
+import com.maestro.ai.ui.theme.glassSurface
+import com.maestro.ai.ui.theme.springClick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,8 +38,8 @@ fun MiniPlayerBar(onTap: () -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { onTap() }
+            .glassSurface(cornerRadius = 0.dp)
+            .springClick(onClick = onTap)
     ) {
         LinearProgressIndicator(
             progress = { progress },
@@ -52,7 +54,7 @@ fun MiniPlayerBar(onTap: () -> Unit = {}) {
         ) {
             AsyncImage(
                 model = song.coverUrl, contentDescription = "Album cover",
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.size(44.dp).clip(MaestroShapes.thumbnail),
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.width(12.dp))
@@ -98,6 +100,7 @@ private fun PlaylistSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = MaestroShapes.bottomSheetTop,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp)) {
@@ -162,7 +165,7 @@ private fun PlaylistSheet(onDismiss: () -> Unit) {
                                 modifier = Modifier.width(28.dp))
                             if (song.coverUrl.isNotBlank()) {
                                 AsyncImage(model = song.coverUrl, contentDescription = null,
-                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
+                                    modifier = Modifier.size(36.dp).clip(MaestroShapes.thumbnail),
                                     contentScale = ContentScale.Crop)
                                 Spacer(Modifier.width(10.dp))
                             }
