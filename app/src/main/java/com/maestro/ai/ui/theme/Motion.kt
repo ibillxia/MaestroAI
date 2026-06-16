@@ -14,7 +14,7 @@ object MaestroMotion {
         stiffness = Spring.StiffnessMediumLow,            // 400
     )
 
-    /** 透明度 / 颜色平滑切换。 */
+    /** 透明度 / 数值平滑切换。 */
     val tweenSmooth = tween<Float>(
         durationMillis = 280,
         easing = FastOutSlowInEasing,
