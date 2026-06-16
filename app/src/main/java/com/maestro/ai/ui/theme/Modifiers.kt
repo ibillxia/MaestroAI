@@ -72,7 +72,7 @@ fun Modifier.glassSurface(
  */
 @Composable
 fun Modifier.bloomBackground(
-    bloomColor: Color = Color(0xFF4A3AFF).copy(alpha = 0.35f),
+    bloomColor: Color = FluidBloom.copy(alpha = 0.35f),
     glowColor: Color  = FluidAccent.copy(alpha = 0.25f),
     breathing: Boolean = true,
 ): Modifier = composed {

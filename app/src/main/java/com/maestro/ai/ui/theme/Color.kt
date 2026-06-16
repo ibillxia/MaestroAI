@@ -15,6 +15,7 @@ val FluidPrimary           = Color(0xFFB388FF)  // 主操作色
 val FluidPrimaryContainer  = Color(0xFF3D2B6A)  // 选中胶囊
 val FluidAccent            = Color(0xFFFF7EB8)  // 强调点 / Logo 棒头
 val FluidCyan              = Color(0xFF00E0FF)  // 渐变冷端
+val FluidBloom             = Color(0xFF4A3AFF)  // 根背景 bloom 漫射光
 
 // ─────────── 文本与轮廓 ───────────
 val FluidText      = Color(0xFFF2EBFF)
