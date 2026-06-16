@@ -29,6 +29,7 @@ import com.maestro.ai.ai.StoragePathUtil
 import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.repository.MusicRepository
+import com.maestro.ai.ui.theme.springClick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,7 +129,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Row(
@@ -160,13 +161,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth()
-                                .clickable { showModelSettings = !showModelSettings }
+                                .springClick(onClick = { showModelSettings = !showModelSettings })
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -208,14 +209,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                             .background(Color(0xFFC62828).copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                                            .clickable {
+                                            .springClick(onClick = {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                                     val intent = Intent(
                                                         android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
                                                     ).apply { data = android.net.Uri.parse("package:${context.packageName}") }
                                                     manageStorageLauncher.launch(intent)
                                                 }
-                                            }
+                                            })
                                             .padding(10.dp)
                                     ) {
                                         Icon(Icons.Filled.Warning, null, tint = Color(0xFFC62828),
@@ -272,7 +273,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)) },
                                     textStyle = MaterialTheme.typography.bodySmall,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = MaterialTheme.shapes.small
                                 )
                                 Spacer(Modifier.height(8.dp))
 
@@ -319,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -334,7 +335,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 value = apiKeyInput, onValueChange = { apiKeyInput = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = { Text("粘贴你的 API Key...", fontSize = 13.sp) },
-                                singleLine = true, shape = RoundedCornerShape(8.dp),
+                                singleLine = true, shape = MaterialTheme.shapes.small,
                                 textStyle = MaterialTheme.typography.bodySmall
                             )
                             Spacer(Modifier.height(8.dp))
@@ -370,7 +371,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -404,7 +405,7 @@ private fun SettingsItemRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String, subtitle: String, onClick: () -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth().clickable { onClick() }
+    Row(modifier = Modifier.fillMaxWidth().springClick(onClick = onClick)
         .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)

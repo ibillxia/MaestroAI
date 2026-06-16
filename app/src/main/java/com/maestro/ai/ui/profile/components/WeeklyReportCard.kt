@@ -18,7 +18,7 @@ import com.maestro.ai.data.model.WeeklyReport
 fun WeeklyKeywordCard(report: WeeklyReport) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Column(modifier = Modifier.padding(20.dp)) {

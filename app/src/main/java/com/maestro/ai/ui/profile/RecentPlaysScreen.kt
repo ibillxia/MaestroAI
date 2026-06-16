@@ -1,11 +1,9 @@
 package com.maestro.ai.ui.profile
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MusicNote
@@ -23,6 +21,7 @@ import com.maestro.ai.data.S
 import com.maestro.ai.data.model.PlayHistoryEntry
 import com.maestro.ai.player.MusicPlayerManager
 import com.maestro.ai.ui.recommend.SongRow
+import com.maestro.ai.ui.theme.springClick
 import kotlinx.coroutines.launch
 
 private enum class HistoryFilter { All, ThisWeek, LastWeek }
@@ -150,8 +149,8 @@ private fun WeeklyEntryCard(
     Card(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clickable(enabled = !noData) { onOpen() },
-        shape = RoundedCornerShape(12.dp),
+            .springClick(enabled = !noData, onClick = onOpen),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = if (noData) MaterialTheme.colorScheme.surfaceVariant
                              else MaterialTheme.colorScheme.primaryContainer
