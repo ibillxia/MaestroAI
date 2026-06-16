@@ -1,7 +1,6 @@
 package com.maestro.ai.ui.recommend
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -29,6 +28,8 @@ import com.maestro.ai.data.model.Playlist
 import com.maestro.ai.data.model.Song
 import com.maestro.ai.data.repository.MusicRepository
 import com.maestro.ai.player.MusicPlayerManager
+import com.maestro.ai.ui.theme.MaestroShapes
+import com.maestro.ai.ui.theme.springClick
 import kotlinx.coroutines.launch
 
 /** In-memory + disk cache so data survives tab switches and app restarts. */
@@ -230,7 +231,7 @@ fun RecommendScreen() {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Text(S.forYouNeedApiKey, fontSize = 12.sp,
@@ -339,8 +340,8 @@ private fun PlaylistCard(playlist: Playlist, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .width(140.dp)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
+            .springClick(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -353,7 +354,7 @@ private fun PlaylistCard(playlist: Playlist, onClick: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
                     contentScale = ContentScale.Crop
                 )
             } else {
@@ -361,7 +362,7 @@ private fun PlaylistCard(playlist: Playlist, onClick: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                         .background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -390,7 +391,7 @@ fun SongRow(song: Song, index: Int, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .springClick(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -409,14 +410,14 @@ fun SongRow(song: Song, index: Int, onClick: () -> Unit) {
                 contentDescription = null,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(6.dp)),
+                    .clip(MaestroShapes.thumbnail),
                 contentScale = ContentScale.Crop
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(MaestroShapes.thumbnail)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
