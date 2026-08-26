@@ -98,7 +98,7 @@ class SceneMusicRecommender {
             val words = text.replace("\n", " ").split(" ", ",", "，")
                 .map { it.trim() }.filter { it.isNotBlank() && it.length > 1 }
             keywords = words.take(5)
-            scene = text.lines().firstOrNull()?.take(50) ?: text.take(50)
+            scene = text.lines().firstOrNull()?.take(120) ?: text.take(120)
         }
 
         return SceneResult(scene = scene, keywords = keywords, mood = mood, songs = emptyList())

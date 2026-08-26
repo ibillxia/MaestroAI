@@ -44,6 +44,10 @@ object S {
     val sceneRecognition get() = if (isEn) "Scene Recognition" else "场景识别"
     val sceneRecommendedSongs get() = if (isEn) "Scene-based Recommendations" else "场景推荐歌曲"
     fun foundSongs(n: Int) = if (isEn) "Found $n recommended songs" else "找到 ${n} 首推荐歌曲"
+    val recognizingLive get() = if (isEn) "Recognizing scene…" else "正在识别场景…"
+    val moodChip get() = if (isEn) "Mood" else "氛围"
+    fun analysisElapsed(sec: Float) = if (isEn) "%.1fs".format(sec) else "耗时 %.1f 秒".format(sec)
+    fun sceneUpdatedAgo(time: String) = if (isEn) "Updated $time" else "更新于 $time"
 
     // ─── Profile ───
     val profileTitle get() = if (isEn) "Profile" else "我的"

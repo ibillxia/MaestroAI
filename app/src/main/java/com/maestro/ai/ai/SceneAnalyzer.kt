@@ -34,10 +34,11 @@ class SceneAnalyzer(
         private const val PIXEL_CHANGE_THR = 22
         private const val CHANGE_RATIO_THR = 0.15
         private const val MAX_BITMAP_DIM = 512
-        private const val MAX_SILENCE_MS = 3500L
     }
 
     @Volatile var minIntervalMs = 2000L
+    /** Force a frame through even when the scene looks static (periodic refresh). */
+    @Volatile var idleRefreshMs = 8000L
     @Volatile var forceNextFrame = true
 
     private var lastThumb: IntArray? = null
@@ -56,7 +57,7 @@ class SceneAnalyzer(
             val timeOk = timeSinceLast >= minIntervalMs
             val force = forceNextFrame
             val prev = lastThumb
-            val idleTooLong = timeSinceLast >= MAX_SILENCE_MS
+            val idleTooLong = timeSinceLast >= idleRefreshMs
             val sceneChanged = force || prev == null || isSceneChanged(prev, thumb)
 
             if (!sceneChanged && !idleTooLong) return
@@ -162,10 +163,15 @@ class SceneAnalyzer(
 
         val yuvImage = YuvImage(nv21, ImageFormat.NV21, w, h, null)
         jpegStream.reset()
-        yuvImage.compressToJpeg(Rect(0, 0, w, h), 75, jpegStream)
+        yuvImage.compressToJpeg(Rect(0, 0, w, h), 70, jpegStream)
 
+        // Decode with inSampleSize so we never materialize the full-res bitmap
+        val maxDim = maxOf(w, h)
+        var inSample = 1
+        while (maxDim / (inSample * 2) >= MAX_BITMAP_DIM) inSample *= 2
+        val opts = BitmapFactory.Options().apply { this.inSampleSize = inSample }
         var bitmap = BitmapFactory.decodeByteArray(
-            jpegStream.toByteArray(), 0, jpegStream.size()
+            jpegStream.toByteArray(), 0, jpegStream.size(), opts
         ) ?: return null
 
         val rotation = imageProxy.imageInfo.rotationDegrees

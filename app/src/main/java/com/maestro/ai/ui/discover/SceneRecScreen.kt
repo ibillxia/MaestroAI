@@ -1,6 +1,7 @@
 package com.maestro.ai.ui.discover
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -40,9 +41,15 @@ import com.maestro.ai.data.model.Song
 import com.maestro.ai.player.MusicPlayerManager
 import com.maestro.ai.ui.recommend.SongRow
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
-@OptIn(ExperimentalPermissionsApi::class)
+@OptIn(ExperimentalPermissionsApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SceneRecScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -67,6 +74,8 @@ fun SceneRecScreen(onBack: () -> Unit) {
     var isSceneProcessing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf(S.tapToStart) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var elapsedSec by remember { mutableStateOf<Float?>(null) }
+    var sceneUpdatedTime by remember { mutableStateOf("") }
 
     var locationWeatherText by remember { mutableStateOf("") }
     var currentCity by remember { mutableStateOf("") }
@@ -76,7 +85,11 @@ fun SceneRecScreen(onBack: () -> Unit) {
     var showManualInput by remember { mutableStateOf(false) }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    var latestBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Event-driven frame feed: capacity 1 + DROP_OLDEST so a slow consumer always
+    // analyzes the freshest frame and never queues stale ones.
+    val frameChannel = remember {
+        Channel<Bitmap>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    }
     var analyzeJob by remember { mutableStateOf<Job?>(null) }
 
     // Read persisted model dir
@@ -100,9 +113,24 @@ fun SceneRecScreen(onBack: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose {
             analyzeJob?.cancel()
+            frameChannel.close()
+            frameChannel.tryReceive().getOrNull()?.recycle()
+            gemmaClient.cancelActiveProcess()
             gemmaClient.releaseIfIdle()
             analysisExecutor.shutdown()
         }
+    }
+
+    suspend fun captureAudioSafe(): AudioAnalyzer.AudioContext? = try {
+        if (audioPermission.status.isGranted) audioAnalyzer.analyze() else null
+    } catch (e: Exception) { null }
+
+    /** Progressive preview: show the 场景 line content as it streams in. */
+    fun extractLiveScene(raw: String): String {
+        val sceneLine = raw.lines().firstOrNull {
+            val t = it.trim(); t.startsWith("场景:") || t.startsWith("场景：")
+        } ?: return raw.trim().take(120)
+        return sceneLine.substringAfter(":").substringAfter("：").trim()
     }
 
     fun startAnalysis() {
@@ -119,6 +147,10 @@ fun SceneRecScreen(onBack: () -> Unit) {
 
         scope.launch {
             try {
+                // Prefetch ambient audio while the model loads — it's ready by the time the first frame arrives
+                var audioDeferred: Deferred<AudioAnalyzer.AudioContext?>? =
+                    async { captureAudioSafe() }
+
                 val dir = customModelDir.ifBlank { null }
                 val useFull = Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = dir)
                 gemmaClient.initModel(context = context, useFull = useFull, customModelDir = dir, isEnglish = PrefsManager.isEnglish)
@@ -132,29 +164,43 @@ fun SceneRecScreen(onBack: () -> Unit) {
                     }
                 }
 
-                analyzeJob = scope.launch {
+                analyzeJob = launch {
                     while (isActive && isAnalyzing) {
-                        val bitmap = latestBitmap
-                        if (bitmap != null && !bitmap.isRecycled) {
-                            isSceneProcessing = true
-                            val audioCtx = try {
-                                if (audioPermission.status.isGranted) audioAnalyzer.analyze() else null
-                            } catch (e: Exception) { null }
+                        val bmp = frameChannel.receiveCatching().getOrNull() ?: break
+                        try {
+                            // Await prefetched capture, then immediately kick off the next one so the
+                            // 2s mic window overlaps with inference instead of blocking before it
+                            val audioCtx = audioDeferred?.await()
+                            audioDeferred = async { captureAudioSafe() }
 
-                            try {
-                                val result = gemmaClient.analyzeScene(bitmap, audioCtx?.description, locationWeatherText.ifBlank { null })
-                                val sceneResult = recommender.recommend(result)
-                                sceneText = sceneResult.scene; sceneMood = sceneResult.mood
-                                sceneKeywords = sceneResult.keywords; recommendedSongs = sceneResult.songs
-                                statusText = if (sceneResult.songs.isNotEmpty()) S.foundSongs(sceneResult.songs.size)
-                                    else S.searching
-                            } catch (e: Exception) {
-                                Log.e("Discover", "Analysis error: ${e.message}")
-                                statusText = "分析出错: ${e.message?.take(30)}"
-                            }
+                            isSceneProcessing = true
+                            val startedAt = SystemClock.elapsedRealtime()
+
+                            var fullText = ""
+                            gemmaClient.analyzeSceneStream(bmp, audioCtx?.description, locationWeatherText.ifBlank { null })
+                                .collect { acc ->
+                                    fullText = acc
+                                    statusText = S.recognizingLive
+                                    sceneText = extractLiveScene(acc)
+                                }
+
+                            statusText = S.searching
+                            val sceneResult = recommender.recommend(fullText)
+                            sceneText = sceneResult.scene; sceneMood = sceneResult.mood
+                            sceneKeywords = sceneResult.keywords; recommendedSongs = sceneResult.songs
+                            elapsedSec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
+                            sceneUpdatedTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                            statusText = if (sceneResult.songs.isNotEmpty()) S.foundSongs(sceneResult.songs.size)
+                                else S.searching
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e("Discover", "Analysis error: ${e.message}")
+                            statusText = "分析出错: ${e.message?.take(30)}"
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
                             isSceneProcessing = false
                         }
-                        delay(5000)
                     }
                 }
             } catch (e: Exception) {
@@ -165,7 +211,10 @@ fun SceneRecScreen(onBack: () -> Unit) {
     }
 
     fun stopAnalysis() {
-        isAnalyzing = false; analyzeJob?.cancel(); analyzeJob = null; statusText = S.analysisStopped
+        isAnalyzing = false
+        gemmaClient.cancelActiveProcess()   // cut a mid-stream generation short
+        analyzeJob?.cancel(); analyzeJob = null
+        statusText = S.analysisStopped
         scope.launch { gemmaClient.releaseSafely() }
     }
 
@@ -252,8 +301,10 @@ fun SceneRecScreen(onBack: () -> Unit) {
                                         val ia = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888).build()
-                                        val analyzer = SceneAnalyzer { bmp -> latestBitmap?.takeIf { !it.isRecycled }?.recycle(); latestBitmap = bmp }
-                                        analyzer.minIntervalMs = 3000L; ia.setAnalyzer(analysisExecutor, analyzer)
+                                        val analyzer = SceneAnalyzer { bmp -> frameChannel.trySend(bmp) }
+                                        analyzer.minIntervalMs = 2000L
+                                        analyzer.idleRefreshMs = 8000L
+                                        ia.setAnalyzer(analysisExecutor, analyzer)
                                         try { cp.unbindAll(); cp.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, ia) }
                                         catch (e: Exception) { Log.e("Discover", "Camera bind failed: ${e.message}") }
                                     }, ContextCompat.getMainExecutor(ctx))
@@ -355,20 +406,41 @@ fun SceneRecScreen(onBack: () -> Unit) {
                             Spacer(Modifier.width(8.dp))
                             Text(S.sceneRecognition, style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            if (sceneMood.isNotBlank()) {
+                            if (isSceneProcessing) {
                                 Spacer(Modifier.width(8.dp))
-                                Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), shape = RoundedCornerShape(4.dp)) {
-                                    Text(sceneMood, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(sceneText, style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface)
+                        if (sceneMood.isNotBlank() && !isSceneProcessing) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), shape = RoundedCornerShape(50)) {
+                                    Text("${S.moodChip} $sceneMood",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                }
+                                if (elapsedSec != null) {
+                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), shape = RoundedCornerShape(50)) {
+                                        Text(S.analysisElapsed(elapsedSec!!),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                if (sceneUpdatedTime.isNotBlank()) {
+                                    Text(S.sceneUpdatedAgo(sceneUpdatedTime),
+                                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(sceneText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         if (sceneKeywords.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                sceneKeywords.take(5).forEach { kw ->
+                            Spacer(Modifier.height(10.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                sceneKeywords.take(6).forEach { kw ->
                                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                                         Text(kw, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
