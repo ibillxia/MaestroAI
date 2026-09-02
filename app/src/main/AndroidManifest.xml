@@ -16,6 +16,32 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!--
+        Package visibility (Android 11 / API 30+): without these declarations the
+        system hides TTS and speech-recognition services from bindService() and
+        queryIntentActivities().
+
+        - TTS_SERVICE: TextToSpeech.initTts() then falls through all candidate
+          engines and dispatches ERROR; OnInitListener never reports SUCCESS and
+          the DJ stays silent.
+        - RecognitionService: SpeechRecognizer.isRecognitionAvailable() returns
+          false and the mic button in Prompted Rec silently does nothing.
+
+        ACTION_SEND (share cards) needs no declaration: the system resolver has its
+        own visibility and the app never queries candidate targets itself.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <application
         android:name=".MaestroApp"
         android:allowBackup="true"

@@ -25,6 +25,10 @@ object PrefsManager {
     private const val KEY_MODEL_DIR = "custom_model_dir"
     private const val KEY_LASTFM_API_KEY = "lastfm_api_key"
     private const val KEY_LANGUAGE = "app_language"
+    private const val KEY_GEMMA_BACKEND = "gemma_backend"
+    private const val KEY_GEMMA_GPU_BROKEN = "gemma_gpu_backend_broken"
+    private const val KEY_DEBUG_MODE = "debug_mode"
+    private const val KEY_WIKI_HOST = "wikipedia_host"
 
     // Data keys
     private const val KEY_PLAY_HISTORY = "play_history"
@@ -98,6 +102,44 @@ object PrefsManager {
         set(value) { prefs.edit().putString(KEY_LANGUAGE, value).apply() }
 
     val isEnglish: Boolean get() = language == "en"
+
+    /**
+     * Inference backend preference — "auto" (GPU, fall back to CPU), "gpu" or "cpu".
+     * See [com.maestro.ai.ai.BackendPreference].
+     */
+    var gemmaBackend: String
+        get() = prefs.getString(KEY_GEMMA_BACKEND, "auto") ?: "auto"
+        set(value) { prefs.edit().putString(KEY_GEMMA_BACKEND, value).apply() }
+
+    /**
+     * Set once the GPU backend is proven unusable (e.g. no OpenCL driver), so later
+     * launches skip the doomed GPU attempt instead of paying for it every time.
+     * Cleared by "re-detect GPU" in settings.
+     */
+    var gemmaGpuBroken: Boolean
+        get() = prefs.getBoolean(KEY_GEMMA_GPU_BROKEN, false)
+        set(value) { prefs.edit().putBoolean(KEY_GEMMA_GPU_BROKEN, value).apply() }
+
+    /**
+     * Debug mode — when on, AI DJ exposes the full pipeline: per-step status and
+     * timings, which fact source answered, and the raw error of any failed step.
+     * Off by default: the DJ screen otherwise shows just the current progress tip.
+     */
+    var debugMode: Boolean
+        get() = prefs.getBoolean(KEY_DEBUG_MODE, false)
+        set(value) { prefs.edit().putBoolean(KEY_DEBUG_MODE, value).apply() }
+
+    /**
+     * Optional override for the Wikipedia host the DJ pulls song background from.
+     *
+     * Every Wikipedia language edition is blocked on mainland Chinese networks, so
+     * the keyless narrative source silently returns nothing for most users. Leaving
+     * this blank keeps the official zh/en hosts; setting it to a reachable mirror or
+     * proxy restores the source. Blank = default behaviour.
+     */
+    var wikipediaHost: String
+        get() = prefs.getString(KEY_WIKI_HOST, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_WIKI_HOST, value.trim()).apply() }
 
     // ═══════════════════════════════════════
     // Play History (max 5000 songs) — legacy, kept for MusicPlayerManager (Task 4)

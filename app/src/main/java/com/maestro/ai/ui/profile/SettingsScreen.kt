@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.maestro.ai.ai.BackendPreference
 import com.maestro.ai.ai.Gemma4Client
 import com.maestro.ai.ai.StoragePathUtil
 import com.maestro.ai.data.PrefsManager
@@ -61,6 +62,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             else true
         )
     }
+
+    var backendChoice by remember { mutableStateOf(BackendPreference.from(PrefsManager.gemmaBackend)) }
+    var gpuBroken by remember { mutableStateOf(Gemma4Client.isGpuMarkedBroken()) }
+    var debugEnabled by remember { mutableStateOf(PrefsManager.debugMode) }
+    var showSourceSettings by remember { mutableStateOf(false) }
+    var wikiHostInput by remember { mutableStateOf(PrefsManager.wikipediaHost) }
+    var wikiHostSaved by remember { mutableStateOf(false) }
 
     val manageStorageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -156,6 +164,107 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            // ━━━ Debug mode ━━━
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.BugReport, null, modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(S.debugMode, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Text(S.debugModeDesc, style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = debugEnabled,
+                                onCheckedChange = { debugEnabled = it; PrefsManager.debugMode = it }
+                            )
+                        }
+                        if (debugEnabled) {
+                            Text(
+                                S.debugModeHint,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ━━━ Song background sources ━━━
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .springClick(onClick = { showSourceSettings = !showSourceSettings })
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Language, null, tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(S.wikiMirror, style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(S.wikiMirrorDesc, style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(
+                                if (showSourceSettings) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp))
+                        }
+
+                        if (showSourceSettings) {
+                            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                                OutlinedTextField(
+                                    value = wikiHostInput,
+                                    onValueChange = { wikiHostInput = it; wikiHostSaved = false },
+                                    placeholder = { Text(S.wikiMirrorPlaceholder, fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textStyle = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Button(onClick = {
+                                    PrefsManager.wikipediaHost = wikiHostInput
+                                    // The repository caches one client per host, so the
+                                    // in-memory override makes this live without a restart.
+                                    MusicRepository.wikipediaHost =
+                                        wikiHostInput.trim().takeIf { it.isNotBlank() }
+                                    wikiHostSaved = true
+                                }) { Text(S.save) }
+                                if (wikiHostSaved) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(S.wikiMirrorSaved, fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(S.wikiMirrorHint, fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                            }
+                        }
+                    }
+                }
+            }
+
             // ━━━ Gemma 4 Model Settings ━━━
             item {
                 Card(
@@ -190,6 +299,69 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                         if (showModelSettings) {
                             Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                                // ─── Inference backend ───
+                                Text(S.backendTitle, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BackendPreference.entries.forEach { pref ->
+                                        FilterChip(
+                                            selected = backendChoice == pref,
+                                            onClick = {
+                                                backendChoice = pref
+                                                PrefsManager.gemmaBackend = pref.storageKey
+                                            },
+                                            label = {
+                                                Text(
+                                                    when (pref) {
+                                                        BackendPreference.AUTO -> S.backendAuto
+                                                        BackendPreference.GPU -> S.backendGpu
+                                                        BackendPreference.CPU -> S.backendCpu
+                                                    },
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    when (backendChoice) {
+                                        BackendPreference.AUTO -> S.backendAutoDesc
+                                        BackendPreference.GPU -> S.backendGpuDesc
+                                        BackendPreference.CPU -> S.backendCpuDesc
+                                    },
+                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(S.backendHint, fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+
+                                if (gpuBroken) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                                                RoundedCornerShape(8.dp))
+                                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(S.backendGpuBroken, fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            Gemma4Client.resetGpuDetection()
+                                            gpuBroken = false
+                                        }) { Text(S.backendRedetect, fontSize = 10.sp) }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(12.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
+                                Spacer(Modifier.height(12.dp))
+
                                 Text("模型文件搜索路径 (按优先级):",
                                     style = MaterialTheme.typography.bodySmall, fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)

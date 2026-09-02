@@ -42,6 +42,68 @@ interface DeezerApi {
 }
 
 /**
+ * NetEase Cloud Music's legacy web API — free, no API key, and reachable from
+ * mainland China, unlike Wikipedia.
+ *
+ * Wikipedia is the better source where it works, but every language edition has
+ * been blocked on mainland networks since 2019, which silently left the DJ with no
+ * narrative facts for most users. This carries artist biographies (简介) that fill
+ * the same role: it is what lets the DJ say something about the artist rather than
+ * just announcing the title.
+ *
+ * Undocumented and unofficial, so it may break without notice — every caller
+ * routes through a timeout and degrades to "no facts" instead of failing.
+ */
+interface NeteaseApi {
+
+    /** type=100 searches artists. Returns `result.artists[]` with id/name. */
+    @GET("/api/search/get/web")
+    suspend fun searchArtist(
+        @Query("s") keyword: String,
+        @Query("type") type: Int = 100,
+        @Query("limit") limit: Int = 3
+    ): JsonObject
+
+    /** Returns `briefDesc` plus `introduction[]` (each with `txt`). */
+    @GET("/api/artist/desc")
+    suspend fun artistDesc(
+        @Query("id") id: Long
+    ): JsonObject
+}
+
+/**
+ * Wikipedia Action API — free, no API key, no quota.
+ * Base URL: https://zh.wikipedia.org or https://en.wikipedia.org
+ *
+ * The richest keyless source of *narrative* facts (创作背景 / 幕后故事) when it is
+ * reachable. iTunes only carries genre/year/album, and Last.fm's wiki needs an API
+ * key that most users never configure.
+ *
+ * Note: blocked on mainland Chinese networks — see [NeteaseApi] for the fallback.
+ * The base host is user-overridable so a mirror or proxy can be substituted.
+ *
+ * Uses `generator=search` + `prop=extracts` so one round trip both finds the best
+ * page and returns its intro paragraph as plain text.
+ */
+interface WikipediaApi {
+
+    @GET("/w/api.php")
+    suspend fun searchExtract(
+        @Query("gsrsearch") search: String,
+        @Query("gsrlimit") limit: Int = 3,
+        @Query("exlimit") exLimit: Int = 3,
+        @Query("action") action: String = "query",
+        @Query("format") format: String = "json",
+        @Query("formatversion") formatVersion: Int = 2,
+        @Query("generator") generator: String = "search",
+        @Query("prop") prop: String = "extracts",
+        @Query("exintro") exIntro: Int = 1,
+        @Query("explaintext") exPlainText: Int = 1,
+        @Query("redirects") redirects: Int = 1
+    ): JsonObject
+}
+
+/**
  * Last.fm API - requires API key.
  * Base URL: https://ws.audioscrobbler.com/2.0/
  * Provides chart data, tag-based browsing, artist/track info.

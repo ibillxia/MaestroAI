@@ -53,6 +53,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
     var inputText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
 
     // Speech recognizer
     val speechRecognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
@@ -77,7 +78,14 @@ fun PromptedRecScreen(onBack: () -> Unit) {
     }
 
     fun startVoiceInput() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
+        // Used to return silently when recognition was unavailable, which looked
+        // exactly like a dead button — the same failure mode that hid the TTS bug.
+        voiceError = null
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            Log.w("PromptedRec", "Speech recognition unavailable on this device")
+            voiceError = S.voiceUnavailable
+            return
+        }
         isListening = true
 
         speechRecognizer.setRecognitionListener(object : RecognitionListener {
@@ -88,7 +96,12 @@ fun PromptedRecScreen(onBack: () -> Unit) {
                 }
                 isListening = false
             }
-            override fun onError(error: Int) { isListening = false }
+            override fun onError(error: Int) {
+                // Swallowing the code here is what made voice input undebuggable.
+                Log.e("PromptedRec", "Speech recognition error: $error")
+                voiceError = S.voiceError(error)
+                isListening = false
+            }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -126,42 +139,53 @@ fun PromptedRecScreen(onBack: () -> Unit) {
         bottomBar = {
             // Input bar
             Surface(tonalElevation = 3.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Voice button
-                    IconButton(onClick = { startVoiceInput() }, enabled = !isListening) {
-                        Icon(
-                            if (isListening) Icons.Filled.GraphicEq else Icons.Filled.Mic,
-                            S.voiceInput,
-                            tint = if (isListening) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(modifier = Modifier.navigationBarsPadding()) {
+                    // Voice input used to fail without a word; say what went wrong.
+                    if (voiceError != null) {
+                        Text(
+                            voiceError!!,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
-
-                    OutlinedTextField(
-                        value = if (isListening) S.listening else inputText,
-                        onValueChange = { inputText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(S.chatPlaceholder, fontSize = 14.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        enabled = !isListening,
-                        textStyle = MaterialTheme.typography.bodyMedium
-                    )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    FilledIconButton(
-                        onClick = { sendMessage(inputText) },
-                        enabled = inputText.isNotBlank() && !isLoading,
-                        shape = CircleShape
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Icon(Icons.Filled.Send, "Send", modifier = Modifier.size(20.dp))
+                        // Voice button
+                        IconButton(onClick = { startVoiceInput() }, enabled = !isListening) {
+                            Icon(
+                                if (isListening) Icons.Filled.GraphicEq else Icons.Filled.Mic,
+                                S.voiceInput,
+                                tint = if (isListening) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = if (isListening) S.listening else inputText,
+                            onValueChange = { inputText = it; voiceError = null },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(S.chatPlaceholder, fontSize = 14.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            enabled = !isListening,
+                            textStyle = MaterialTheme.typography.bodyMedium
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        FilledIconButton(
+                            onClick = { sendMessage(inputText) },
+                            enabled = inputText.isNotBlank() && !isLoading,
+                            shape = CircleShape
+                        ) {
+                            if (isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            else Icon(Icons.Filled.Send, "Send", modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }

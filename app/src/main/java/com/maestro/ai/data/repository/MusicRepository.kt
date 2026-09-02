@@ -7,6 +7,8 @@ import com.maestro.ai.data.S
 import com.maestro.ai.data.api.DeezerApi
 import com.maestro.ai.data.api.ITunesApi
 import com.maestro.ai.data.api.LastFmApi
+import com.maestro.ai.data.api.NeteaseApi
+import com.maestro.ai.data.api.WikipediaApi
 import com.maestro.ai.data.model.MusicPortrait
 import com.maestro.ai.data.model.Playlist
 import com.maestro.ai.data.model.Song
@@ -23,6 +25,20 @@ class MusicRepository {
         private const val ITUNES_BASE = "https://itunes.apple.com"
         private const val DEEZER_BASE = "https://api.deezer.com"
         private const val LASTFM_BASE = "https://ws.audioscrobbler.com"
+        private const val WIKI_ZH_BASE = "https://zh.wikipedia.org"
+        private const val WIKI_EN_BASE = "https://en.wikipedia.org"
+        private const val NETEASE_BASE = "https://music.163.com"
+
+        /** Wikipedia host override — lets a user point at an accessible mirror. */
+        var wikipediaHost: String? = null
+
+        /**
+         * Read lazily, never at class-init time: [PrefsManager] is initialised by the
+         * Application and this companion can be touched before that happens.
+         */
+        private fun wikiHostOverride(): String? =
+            wikipediaHost?.trim()?.takeIf { it.isNotBlank() }
+                ?: PrefsManager.wikipediaHost.takeIf { it.isNotBlank() }
 
         /** Last.fm API key — set via ProfileScreen or hardcode for demo */
         var lastFmApiKey: String = ""
@@ -52,6 +68,60 @@ class MusicRepository {
                 .addConverterFactory(GsonConverterFactory.create()).build()
                 .create(LastFmApi::class.java)
         }
+
+        /**
+         * NetEase rejects the default OkHttp user agent, and this endpoint is only
+         * ever reached as a best-effort fallback, so it gets its own short timeouts
+         * too — a mainland-unreachable Wikipedia should not make the DJ wait longer.
+         */
+        private val neteaseClient by lazy {
+            client.newBuilder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("User-Agent",
+                            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 " +
+                                "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                        .header("Referer", "https://music.163.com/")
+                        .build()
+                    chain.proceed(req)
+                }
+                .build()
+        }
+
+        val neteaseApi: NeteaseApi by lazy {
+            Retrofit.Builder().baseUrl(NETEASE_BASE).client(neteaseClient)
+                .addConverterFactory(GsonConverterFactory.create()).build()
+                .create(NeteaseApi::class.java)
+        }
+
+        /**
+         * Wikipedia clients, cached per base URL. Two built-ins (zh / en) plus any
+         * host the user configured as a reachable mirror.
+         */
+        private val wikiClients = mutableMapOf<String, WikipediaApi>()
+        private val wikiLock = Any()
+
+        /** Wikipedia endpoint for a query; [cjk] picks the Chinese edition. */
+        fun wikipediaApi(cjk: Boolean): WikipediaApi {
+            val base = wikiHostOverride() ?: if (cjk) WIKI_ZH_BASE else WIKI_EN_BASE
+            wikiClients[base]?.let { return it }
+            return synchronized(wikiLock) {
+                wikiClients.getOrPut(base) {
+                    Retrofit.Builder()
+                        .baseUrl(if (base.endsWith("/")) base else "$base/")
+                        .client(client)
+                        .addConverterFactory(GsonConverterFactory.create())
+                        .build()
+                        .create(WikipediaApi::class.java)
+                }
+            }
+        }
+
+        /** The mirror to try when the primary edition is unreachable. */
+        fun wikipediaFallbackApi(cjk: Boolean): WikipediaApi =
+            wikipediaApi(!cjk)
     }
 
     // ─── Recommended playlists (Last.fm tags / genres) ───

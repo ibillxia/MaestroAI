@@ -34,7 +34,13 @@ object MusicPlayerManager {
         val duration: Long = 0L,
         val playlist: List<Song> = emptyList(),
         val currentIndex: Int = -1,
-        val isLoading: Boolean = false
+        val isLoading: Boolean = false,
+        /**
+         * Monotonic marker bumped to [System.currentTimeMillis] every time a song
+         * reaches the end. Callers (AI DJ) snapshot it before [play] and wait for the
+         * value to change instead of guessing from position/duration.
+         */
+        val songEndedAt: Long = 0L
     )
 
     private val _state = MutableStateFlow(PlaybackState())
@@ -55,6 +61,19 @@ object MusicPlayerManager {
 
     private var progressJob: Job? = null
 
+    /**
+     * When true (default) the player jumps to the next track on [Player.STATE_ENDED].
+     * AI DJ drives its own queue and needs the player to simply stop, so it turns
+     * this off while a session is running — otherwise the DJ's "wait for song end"
+     * loop never observes an end and never gets to talk again.
+     */
+    @Volatile
+    private var autoAdvance = true
+
+    fun setAutoAdvanceEnabled(enabled: Boolean) {
+        autoAdvance = enabled
+    }
+
     fun init(context: Context) {
         if (player != null) return
 
@@ -72,7 +91,9 @@ object MusicPlayerManager {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     updateState()
                     if (playbackState == Player.STATE_ENDED) {
-                        playNext()
+                        // Always publish the end marker; advance only when we own the queue.
+                        _state.value = _state.value.copy(songEndedAt = System.currentTimeMillis())
+                        if (autoAdvance) playNext()
                     }
                 }
 

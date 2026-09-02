@@ -7,7 +7,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Global mutex coordinating exclusive use of the Gemma engine across
- * Scene analysis, Music Portrait generation, and Weekly Report keyword inference.
+ * Scene analysis, Music Portrait generation, Weekly Report keyword inference,
+ * and AI Radio DJ commentary.
  *
  * Only one Owner can hold the engine at a time. Other callers suspend until released.
  * UI surfaces observe `currentOwner` to display "AI 推断中" / "AI inferring" hints.
@@ -20,6 +21,7 @@ object GemmaCoordinator {
         data object Scene : Owner()
         data object Portrait : Owner()
         data object Weekly : Owner()
+        data object Dj : Owner()
     }
 
     private val _currentOwner = MutableStateFlow<Owner>(Owner.None)

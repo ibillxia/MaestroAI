@@ -74,7 +74,146 @@ FusedLocation → LocationWeatherHelper → city + weather (wttr.in)
 
 1. **Scene Rec** (`SceneRecScreen`) — Camera+mic+GPS realtime analysis → Gemma 4 → music search
 2. **Prompted Rec** (`PromptedRecScreen`) — Chat UI with speech recognition (`SpeechRecognizer`), `ChatRecommender` extracts keywords → search
-3. **AI Radio DJ** (`DjModeScreen`) — Song queue + DJ commentary loop: play song → `DjBrain` generates script → `TtsHelper` speaks → next song. Queue persisted via PrefsManager.
+3. **AI Radio DJ** (`DjModeScreen`) — Song queue + DJ commentary loop: play song → `DjBrain` generates script → `TtsHelper` speaks → next song. Scripts are enriched with web facts via `SongInfoEnricher` and pre-generated during playback so the DJ talks instantly between songs. Queue persisted via PrefsManager.
+
+### DJ Song Background & Script Generation
+
+The DJ's *content* pipeline is separate from its playback pipeline, and both halves
+must work when the network does not:
+
+**Fact sources** (`SongInfoEnricher`), queried in parallel, each bounded by an 8s
+timeout and each recording its own status:
+
+| Source | Key? | Gives the DJ |
+|--------|------|--------------|
+| iTunes | no | genre, release year, album |
+| Last.fm | yes | track wiki, artist bio, listener tags |
+| Wikipedia | no | song creation background + artist story |
+| NetEase Cloud Music | no | artist bio (mainland-reachable) |
+
+**Wikipedia is blocked on mainland Chinese networks** (all language editions, since
+2019), so it silently returns nothing for most users. That is why NetEase exists, and
+why the Wikipedia host is user-overridable (`PrefsManager.wikipediaHost`, editable
+under Settings → 维基百科镜像) so a mirror or proxy can be substituted.
+
+**Script generation** (`DjBrain`) has two paths, and the prompts ask for a
+creating-a-story in *both*:
+
+- Gemma inference — the "tell the story" instruction is **unconditional**. Gating it
+  on `info.hasStory` meant that whenever the web sources came back empty the prompt
+  stopped asking for a story and the model produced filler. With no facts the prompt
+  tells the model to draw on its own knowledge of the artist, and to talk about sound
+  and mood rather than invent specifics it cannot know.
+- Template fallback — composed as opener → background → closer from randomised pools.
+  When even genre/year/album is missing, the middle beat falls back to an atmosphere
+  line rather than being dropped.
+
+Because a CPU backend is roughly an order of magnitude slower than GPU, the inference
+budget is **per-backend** (`GEMMA_BUDGET_CPU_MS` / `GEMMA_BUDGET_GPU_MS`): one fixed
+budget either starves CPU devices into the template path every time or makes GPU
+devices wait for nothing. The long CPU budget is affordable only because scripts are
+pre-generated while the previous song plays — and the opening script is warmed as soon
+as the model finishes loading, so the listener rarely waits at all.
+
+### Gemma Inference Backend
+
+`Gemma4Client` builds its engine from `BackendPreference` (auto / gpu / cpu, persisted in
+`PrefsManager.gemmaBackend`, selectable under Profile → Settings → Gemma 4 模型设置).
+
+- `auto` (default) — GPU first, CPU as fallback. Many devices ship no OpenCL driver:
+  the GPU backend **initializes fine and only fails on the first real inference**, so the
+  recovery lives at the call site (`fallbackToCpu()`), not just in `initModel`.
+- A confirmed GPU failure is persisted to `gemma_gpu_backend_broken` so later launches
+  skip the doomed attempt; "Re-detect GPU" in settings clears it.
+- Backend (re)loading must run on `Dispatchers.IO` — callers such as `DjBrain` are on Main
+  and a synchronous 2.6GB load would ANR. It must also **not** re-acquire
+  `GemmaCoordinator`'s mutex, which callers already hold (non-reentrant → deadlock).
+
+### Package visibility (API 30+) — silent failures to watch for
+
+`targetSdk = 35`, so anything that binds or queries an external service or app must be
+declared in `<queries>`, or it fails **silently** — no exception, no log, feature just
+dead. `AndroidManifest.xml` currently declares three intents:
+
+| Intent action | Needed by | Symptom when missing |
+|---|---|---|
+| `android.intent.action.TTS_SERVICE` | `TtsHelper` | DJ intro never speaks |
+| `android.speech.RecognitionService` | `PromptedRecScreen` mic | `isRecognitionAvailable()` false, button dead |
+| `android.speech.action.RECOGNIZE_SPEECH` | `RecognizerIntent` activity path | recognition can't resolve a handler |
+
+`Intent.ACTION_SEND` (share cards) needs **no** declaration: the system resolver has its
+own visibility and the app never queries candidate targets itself.
+
+Rule of thumb: when a feature silently does nothing on a real device, grep for
+`bindService` / `TextToSpeech` / `SpeechRecognizer` / `packageManager.queryIntent` and
+check `<queries>` first — the failure is invisible everywhere else.
+
+### TTS (`TtsHelper`) — why the DJ can be silent
+
+`TtsHelper` wraps `TextToSpeech`. Two things make or break it:
+
+1. **Package visibility (API 30+).** `AndroidManifest.xml` must declare
+   `<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>`.
+   Without it the system hides TTS engines from `bindService()`, `TextToSpeech.initTts()`
+   exhausts its candidate engines and dispatches `ERROR`, and `OnInitListener` **never**
+   reports `SUCCESS`. This is the single most common cause of "TTS 引擎始终未就绪".
+2. **Init is asynchronous and used to be silent about failures.** `TtsHelper` now records
+   `initStatus`, the bound engine package and the selected voice, waits with a budget
+   (`INIT_WAIT_MS`), **rebinds once** if the attempt stalls or fails, and returns a
+   readable reason. `DjModeScreen` calls `prewarm()` when the screen opens, in parallel
+   with the model load: binding is the one stage that cannot be pre-computed behind
+   another, so doing it at Start time would put a second of silence between the music
+   stopping and the DJ starting to talk.
+
+Other behaviours worth knowing:
+
+- The utterance progress listener is installed **once per binding**, not per utterance;
+  completion is routed to continuations by utterance id. Installing it inside the
+  coroutine raced with engine callbacks and occasionally hung until the safety timeout.
+- `onStop` must complete the continuation too, or `stop()` hangs the caller.
+- **`speakAndWait` is serialised** by an `AtomicBoolean` guard. The first chunk is
+  queued with `QUEUE_FLUSH`, so a second concurrent caller would cut the first one
+  off mid-sentence — and the debug panel's "test voice" button sits right next to a
+  running DJ. A rejected second caller gets `TtsResult(ttsBusy)` instead.
+- Missing voice data (`LANG_MISSING_DATA`) is a **warning, not a fatal error** — engines
+  still speak with their default voice, and dropping the intro is worse than an accent.
+  Only `LANG_NOT_SUPPORTED` for every candidate is fatal.
+- Speech is routed to the music stream (`setAudioAttributes(USAGE_MEDIA)`) and every
+  utterance holds `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` so it ducks playback instead of
+  being buried under it.
+- **Long text is split into chunks** (~60 CJK / 160 Latin chars, at sentence
+  boundaries) and every chunk is queued up front so they play back-to-back without a
+  gap. A single long utterance is the most common reason an intro dies halfway
+  through: engines drop them, and one dropped utterance takes the whole script with it.
+- **`speak()` returning an error means the service connection is gone**, not that the
+  text was bad. It fires **no callback at all**, so `speakAndWait` cannot simply wait
+  it out. `speakChunks` returns `null` in that case and `speakAndWait` rebinds the
+  engine and retries once (`MAX_SPEAK_ATTEMPTS`). Without this the symptom is
+  "朗读 speak() 被拒约" and a completely silent intro.
+
+### DJ script length
+
+Scripts are capped in `DjBrain` (`MAX_SCRIPT_CJK` / `MAX_SCRIPT_LATIN`) because small
+on-device models treat "about 100 characters" as a suggestion and hand back two or
+three times that. Current target is **20-25 seconds of speech** (~110 CJK chars):
+
+| Path | Controlled by |
+|------|---------------|
+| Gemma output | `trimToSpokenLength()` — cuts at the last sentence boundary inside the cap |
+| Template output | `STORY_SPOKEN_LEN` — the only lever, since templates have no cap of their own |
+
+Keep `STORY_SPOKEN_LEN` sized so opener + background + closer lands near the cap;
+otherwise the template path is *longer* than the model path it is standing in for.
+
+**Invariant for `splitForSpeech`:** no emitted chunk may exceed the chunk limit,
+*wherever* the over-long sentence appears in the input. The tempting shortcut —
+only breaking up a long sentence when the accumulator is empty — lets a short
+opener followed by one enormous run-on emit the whole run-on as a single chunk at
+the end of the loop. That shape ("short opener, then one long comma-ridden
+sentence") is exactly what a small model that has lost the thread produces, so it
+is the case that matters most, not an edge case.
+- `diagnostics()` returns a one-line snapshot (ready / init code / engine / voice / media
+  volume) rendered in the debug panel, which also has a "测试朗读" self-test button.
 
 ### Persistence (PrefsManager + Gson)
 
@@ -91,6 +230,10 @@ All persistent data stored via `PrefsManager` (SharedPreferences + Gson serializ
 | `custom_model_dir` | String | Persistent setting |
 | `lastfm_api_key` | String | Persistent setting |
 | `app_language` | `"zh"` / `"en"` | Persistent setting |
+| `gemma_backend` | `"auto"` / `"gpu"` / `"cpu"` | Persistent setting |
+| `gemma_gpu_backend_broken` | Boolean | Persistent setting |
+| `debug_mode` | Boolean | Persistent setting |
+| `wikipedia_host` | String (blank = default zh/en) | Persistent setting |
 
 `MusicPlayerManager.play()` auto-persists: history (cap 1000), current playlist, and pushes old playlist to recent (max 3).
 

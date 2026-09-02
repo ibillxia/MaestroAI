@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.maestro.ai.data.PrefsManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,25 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+
+/**
+ * Which inference backend the user wants. Persisted under PrefsManager.gemmaBackend.
+ *
+ * - [AUTO] — try GPU, silently fall back to CPU when the device can't do it
+ *   (no OpenCL driver is the common case).
+ * - [GPU] — GPU only, for devices known to work; a failure is reported, not hidden.
+ * - [CPU] — CPU only, skipping a GPU attempt that is known to be pointless.
+ */
+enum class BackendPreference(val storageKey: String) {
+    AUTO("auto"),
+    GPU("gpu"),
+    CPU("cpu");
+
+    companion object {
+        fun from(storageKey: String?): BackendPreference =
+            entries.firstOrNull { it.storageKey == storageKey } ?: AUTO
+    }
+}
 
 /**
  * Gemma 4 on-device LLM client for scene analysis.
@@ -81,6 +101,39 @@ Example:
             return File("/data/local/tmp", fileName)
         }
 
+        /**
+         * Set once the GPU backend proves unusable in this process, so we stop paying
+         * the multi-second cost of a doomed GPU attempt on every later init.
+         * Mirrored into PrefsManager so the next launch skips GPU too.
+         */
+        @Volatile
+        private var gpuUnavailable = false
+
+        /** True when the last auto-detection concluded this device can't run GPU. */
+        fun isGpuMarkedBroken(): Boolean =
+            gpuUnavailable || runCatching { PrefsManager.gemmaGpuBroken }.getOrDefault(false)
+
+        /** Clears a previously detected GPU failure so [AUTO] will try GPU again. */
+        fun resetGpuDetection() {
+            gpuUnavailable = false
+            PrefsManager.gemmaGpuBroken = false
+            Log.d(TAG, "GPU backend detection reset")
+        }
+
+        /** Backends to attempt, in order, for a fresh engine. */
+        private fun backendCandidates(): List<Backend> = when (BackendPreference.from(PrefsManager.gemmaBackend)) {
+            // An explicit choice wins over the remembered failure.
+            BackendPreference.CPU -> listOf(Backend.CPU())
+            BackendPreference.GPU -> listOf(Backend.GPU())
+            BackendPreference.AUTO ->
+                if (isGpuMarkedBroken()) listOf(Backend.CPU()) else listOf(Backend.GPU(), Backend.CPU())
+        }
+
+        private fun markGpuBroken() {
+            gpuUnavailable = true
+            runCatching { PrefsManager.gemmaGpuBroken = true }
+        }
+
         fun isModelAvailable(isE4B: Boolean, context: Context, customDir: String? = null): Boolean {
             val fileName = if (isE4B) MODEL_E4B else MODEL_E2B
             if (!customDir.isNullOrBlank() && File(customDir, fileName).exists()) return true
@@ -89,16 +142,34 @@ Example:
         }
     }
 
+    /** Backends tried in order — plenty of devices ship no OpenCL driver at all. */
+    private enum class ActiveBackend { GPU, CPU }
+
+    /** Everything needed to (re)build the engine without going back to the caller. */
+    private data class InitParams(
+        val context: Context,
+        val useFull: Boolean,
+        val customModelDir: String?,
+        val isEnglish: Boolean
+    )
+
     private var engine: Engine? = null
     private var conversation: Conversation? = null
     private var _isInitialized: Boolean = false
     private var _isFullModel: Boolean = false
     private var frameCount: Int = 0
 
+    @Volatile
+    private var activeBackend = ActiveBackend.GPU
+    private var lastInit: InitParams? = null
+
     val isInitialized: Boolean get() = _isInitialized
     val isFullModel: Boolean get() = _isFullModel
     var currentModeName: String = "未初始化"
         private set
+
+    /** "GPU" / "CPU" — surfaced in [currentModeName] so logs make backend issues obvious. */
+    val backendName: String get() = activeBackend.name
 
     private var _isEnglish: Boolean = false
 
@@ -118,32 +189,97 @@ Example:
         isEnglish: Boolean = false
     ) = withContext(Dispatchers.IO) {
         GemmaCoordinator.withOwner(GemmaCoordinator.Owner.Scene) {
+            val params = InitParams(
+                context = context.applicationContext,
+                useFull = useFull,
+                customModelDir = customModelDir,
+                isEnglish = isEnglish
+            )
+            lastInit = params
+
             val modelFile = getModelFile(useFull, context, customModelDir)
             if (!modelFile.exists()) {
                 throw IllegalStateException("模型文件不存在: ${modelFile.absolutePath}")
             }
 
             releaseInternal()
-
             _isEnglish = isEnglish
             Log.d(TAG, "Loading model: ${modelFile.name} (${modelFile.length() / 1024 / 1024}MB), lang=${if (isEnglish) "EN" else "ZH"}")
 
-            val engineConfig = EngineConfig(
-                modelPath = modelFile.absolutePath,
-                backend = Backend.GPU(),
-                visionBackend = Backend.GPU(),
-                cacheDir = context.cacheDir.absolutePath
-            )
+            loadWithFallback(params, backendCandidates())
+        }
+    }
 
-            val newEngine = Engine(engineConfig)
-            newEngine.initialize()
-            engine = newEngine
-            conversation = newEngine.createConversation(buildConvConfig())
-            frameCount = 0
-            _isFullModel = useFull
-            _isInitialized = true
-            currentModeName = modeName(useFull)
-            Log.d(TAG, "Model loaded: $currentModeName")
+    /**
+     * Tries each backend in order until one initializes.
+     *
+     * NOTE: does **not** acquire [GemmaCoordinator] — callers already hold it during
+     * inference, and the mutex is not reentrant.
+     */
+    private fun loadWithFallback(params: InitParams, candidates: List<Backend>) {
+        var lastError: Exception? = null
+        for (backend in candidates) {
+            try {
+                loadEngine(params, backend)
+                return
+            } catch (e: Exception) {
+                lastError = e
+                if (backend !is Backend.CPU) markGpuBroken()
+                Log.w(TAG, "${backend.name} backend unavailable: ${e.message}")
+            }
+        }
+        val hint = if (candidates.size == 1 && candidates.first() is Backend.GPU)
+            " — 该设备可能缺少 OpenCL 驱动，可在设置里改用「自动」或「仅 CPU」" else ""
+        throw IllegalStateException(
+            "模型加载失败，已尝试 ${candidates.joinToString { it.name }}$hint: ${lastError?.message}",
+            lastError
+        )
+    }
+
+    /** Builds and initializes a fresh engine on [backend], replacing any current one. */
+    private fun loadEngine(params: InitParams, backend: Backend) {
+        releaseInternal()
+        val modelFile = getModelFile(params.useFull, params.context, params.customModelDir)
+        val engineConfig = EngineConfig(
+            modelPath = modelFile.absolutePath,
+            backend = backend,
+            visionBackend = backend,
+            cacheDir = params.context.cacheDir.absolutePath
+        )
+        val newEngine = Engine(engineConfig)
+        newEngine.initialize()
+        engine = newEngine
+        conversation = newEngine.createConversation(buildConvConfig())
+        frameCount = 0
+        _isFullModel = params.useFull
+        _isInitialized = true
+        activeBackend = if (backend is Backend.CPU) ActiveBackend.CPU else ActiveBackend.GPU
+        currentModeName = "${modeName(params.useFull)} (${activeBackend.name})"
+        Log.d(TAG, "Model loaded: $currentModeName")
+    }
+
+    /**
+     * Rebuilds the engine on CPU after the GPU backend blew up mid-inference.
+     *
+     * LiteRT's GPU delegate often initializes fine and only fails on the first real
+     * `sendMessage` with "Can not find OpenCL library on this device", so the backend
+     * can't be validated up front — it has to be recovered at call time.
+     *
+     * @return true when the engine is now on CPU and the caller should retry once.
+     */
+    private suspend fun fallbackToCpu(): Boolean = withContext(Dispatchers.IO) {
+        val params = lastInit ?: return@withContext false
+        if (activeBackend == ActiveBackend.CPU) return@withContext false
+        // Loading the model is a multi-second native call — callers (DjBrain) run on
+        // the Main dispatcher, so this must never happen on the calling thread.
+        Log.w(TAG, "GPU backend failed at runtime; rebuilding on CPU")
+        markGpuBroken()
+        try {
+            loadEngine(params, Backend.CPU())
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "CPU fallback failed: ${e.message}")
+            false
         }
     }
 
@@ -172,42 +308,64 @@ Example:
         locationWeatherContext: String? = null
     ): Flow<String> = flow {
         GemmaCoordinator.withOwner(GemmaCoordinator.Owner.Scene) {
-            var done = false
             try {
-                // Images dominate KV-cache size; resetting every 2 frames keeps prefill fast
-                if (frameCount >= 2) resetConversation()
-
-                val conv = conversation ?: run { resetConversation(); conversation!! }
-                val tempFile = saveBitmapToTemp(bitmap)
-                val prompt = buildScenePrompt(audioContext, locationWeatherContext)
-
-                val accumulated = StringBuilder()
-                var lastRaw = ""
-                conv.sendMessageAsync(Contents.of(
-                    Content.ImageFile(tempFile.absolutePath),
-                    Content.Text(prompt)
-                )).collect { msg ->
-                    // Defensive: handle both delta and cumulative callback semantics
-                    val raw = msg.toString()
-                    val chunk = if (raw.length > lastRaw.length && raw.startsWith(lastRaw)) {
-                        raw.substring(lastRaw.length)
-                    } else raw
-                    lastRaw = raw
-                    accumulated.append(chunk)
-                    emit(accumulated.toString())
-                }
-                frameCount++
-                done = true
-                if (accumulated.isBlank()) emit(fallbackText(recognizeFailed = true))
+                emitSceneGeneration(bitmap, audioContext, locationWeatherContext) { emit(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Scene analysis failed: ${e.message}", e)
                 try { resetConversation() } catch (_: Exception) {}
-                if (!done) emit(fallbackText(recognizeFailed = false))
+                if (fallbackToCpu()) {
+                    try {
+                        emitSceneGeneration(bitmap, audioContext, locationWeatherContext) { emit(it) }
+                    } catch (e2: CancellationException) {
+                        throw e2
+                    } catch (e2: Exception) {
+                        Log.e(TAG, "Scene retry on CPU failed: ${e2.message}", e2)
+                        emit(fallbackText(recognizeFailed = false))
+                    }
+                } else {
+                    emit(fallbackText(recognizeFailed = false))
+                }
             }
         }
     }.flowOn(Dispatchers.IO)
+
+    /** One attempt at streaming a scene description; throws on backend/pipeline errors. */
+    private suspend fun emitSceneGeneration(
+        bitmap: Bitmap,
+        audioContext: String?,
+        locationWeatherContext: String?,
+        emit: suspend (String) -> Unit
+    ) {
+        // Images dominate KV-cache size; resetting every 2 frames keeps prefill fast
+        if (frameCount >= 2) resetConversation()
+
+        val conv = conversation ?: run {
+            resetConversation()
+            conversation ?: throw IllegalStateException("Gemma engine not initialized")
+        }
+        val tempFile = saveBitmapToTemp(bitmap)
+        val prompt = buildScenePrompt(audioContext, locationWeatherContext)
+
+        val accumulated = StringBuilder()
+        var lastRaw = ""
+        conv.sendMessageAsync(Contents.of(
+            Content.ImageFile(tempFile.absolutePath),
+            Content.Text(prompt)
+        )).collect { msg ->
+            // Defensive: handle both delta and cumulative callback semantics
+            val raw = msg.toString()
+            val chunk = if (raw.length > lastRaw.length && raw.startsWith(lastRaw)) {
+                raw.substring(lastRaw.length)
+            } else raw
+            lastRaw = raw
+            accumulated.append(chunk)
+            emit(accumulated.toString())
+        }
+        frameCount++
+        if (accumulated.isBlank()) emit(fallbackText(recognizeFailed = true))
+    }
 
     private fun buildScenePrompt(audioContext: String?, locationWeatherContext: String?): String = buildString {
         if (_isEnglish) {
@@ -250,18 +408,34 @@ Example:
      */
     suspend fun generateText(prompt: String): String {
         return try {
-            if (frameCount >= 5) resetConversation()
-            val conv = conversation ?: run { resetConversation(); conversation!! }
-            val response = withContext(Dispatchers.IO) {
-                conv.sendMessage(Contents.of(Content.Text(prompt)))
-            }
-            frameCount++
-            response.toString()
+            generateTextOnce(prompt)
         } catch (e: Exception) {
-            Log.e(TAG, "generateText failed: ${e.message}", e)
+            Log.e(TAG, "generateText failed: ${e.message}")
+            // Backend-level failures are permanent on this device — rebuild on CPU
+            // and give the request exactly one more chance.
+            if (fallbackToCpu()) {
+                try {
+                    return generateTextOnce(prompt)
+                } catch (e2: Exception) {
+                    Log.e(TAG, "generateText retry on CPU failed: ${e2.message}")
+                }
+            }
             try { resetConversation() } catch (_: Exception) {}
             ""
         }
+    }
+
+    private suspend fun generateTextOnce(prompt: String): String {
+        if (frameCount >= 5) resetConversation()
+        val conv = conversation ?: run {
+            resetConversation()
+            conversation ?: throw IllegalStateException("Gemma engine not initialized")
+        }
+        val response = withContext(Dispatchers.IO) {
+            conv.sendMessage(Contents.of(Content.Text(prompt)))
+        }
+        frameCount++
+        return response.toString()
     }
 
     private fun resetConversation() {
