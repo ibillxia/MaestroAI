@@ -92,4 +92,7 @@ dependencies {
 
     // Location
     implementation(libs.play.services.location)
+
+    // Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
+    testImplementation(libs.junit)
 }
