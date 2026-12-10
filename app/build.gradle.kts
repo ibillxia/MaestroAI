@@ -93,6 +93,9 @@ dependencies {
     // Location
     implementation(libs.play.services.location)
 
+    // Security: EncryptedSharedPreferences for the Last.fm API key
+    implementation(libs.security.crypto)
+
     // Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
     testImplementation(libs.junit)
 }
