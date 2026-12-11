@@ -8,6 +8,9 @@ import com.maestro.ai.data.repository.MusicRepository
 /**
  * Chat-based music recommender. Maintains multi-turn conversation context
  * and extracts search keywords from user messages via Gemma or keyword fallback.
+ *
+ * Output parsing / keyword extraction live in [AiOutputParser]
+ * (unit-tested); this class only owns conversation state + search.
  */
 class ChatRecommender {
 
@@ -132,26 +135,12 @@ User: I want some chill music for studying
     }
 
     private fun parseResponse(text: String): ChatResult {
-        var reply = ""
-        var keywords = listOf<String>()
-
-        for (line in text.lines()) {
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("回复:") || trimmed.startsWith("回复：") ->
-                    reply = trimmed.substringAfter(":").substringAfter("：").trim()
-                trimmed.startsWith("关键词:") || trimmed.startsWith("关键词：") ->
-                    keywords = trimmed.substringAfter(":").substringAfter("：").trim()
-                        .split(",", "，", " ").map { it.trim() }.filter { it.isNotBlank() }
-            }
-        }
-        return ChatResult(reply, keywords, emptyList())
+        val parsed = AiOutputParser.parseChatResponse(text)
+        return ChatResult(parsed.reply, parsed.keywords, emptyList())
     }
 
-    private fun extractKeywords(text: String): List<String> {
-        return text.replace("，", ",").replace("、", ",").replace("。", " ").replace("？", " ")
-            .split(",", " ", "\n").map { it.trim() }.filter { it.isNotBlank() && it.length > 1 }.take(5)
-    }
+    private fun extractKeywords(text: String): List<String> =
+        AiOutputParser.extractKeywords(text)
 
     fun clearHistory() {
         conversationHistory.clear()
