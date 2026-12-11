@@ -15,6 +15,7 @@ okhttp = "4.12.0"
 coil = "3.1.0"
 gson = "2.11.0"
 playServicesLocation = "21.3.0"
+securityCrypto = "1.0.0"
 junit = "4.13.2"
 
 [libraries]
@@ -56,6 +57,8 @@ coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref 
 coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 # Location
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+# Security
+security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 # Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

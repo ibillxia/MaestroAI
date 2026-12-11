@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Explicitly forbid cleartext traffic. All network calls in the
+     app are already HTTPS (iTunes, Deezer, Last.fm, wttr.in), so
+     this changes no behaviour — it only stops a future HTTP URL
+     from silently working. Replaces the old
+     android:usesCleartextTraffic="true" in the manifest. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
