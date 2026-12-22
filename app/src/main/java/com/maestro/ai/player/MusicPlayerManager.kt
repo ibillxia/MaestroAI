@@ -203,13 +203,14 @@ object MusicPlayerManager {
         if (current.size > MAX_HISTORY) current.subList(MAX_HISTORY, current.size).clear()
         _history.value = current
 
-        // Persist to disk off the main thread: serialising up to
-        // 5,000 entries to JSON on every play caused UI jank.
-        // PrefsManager.savePlayHistoryV2 also caps to MAX_HISTORY.
+        // Persist off the main thread. History lives in Room now
+        // (single-row insert + dedup + trim); the snapshot is only
+        // used if Room is unavailable and we fall back to JSON.
         // The in-memory StateFlow above is already updated, so a
         // slow / failed write never blocks playback.
+        val entry = current.first()
         val snapshot = current.toList()
-        scope.launch(Dispatchers.IO) { PrefsManager.savePlayHistoryV2(snapshot) }
+        scope.launch(Dispatchers.IO) { PrefsManager.appendPlayHistory(entry, snapshot) }
     }
 
     fun release() {

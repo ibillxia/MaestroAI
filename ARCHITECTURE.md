@@ -27,8 +27,9 @@ MediaStore and ranked first in search results.
 - Networking: Retrofit 2.11.0 + OkHttp 4.12.0, Gson
 - Images: Coil 3.1.0. Camera: CameraX 1.4.2
 - Build: Gradle KTS, AGP 8.8.2, compileSdk 35, minSdk 26, JDK 17
-- Persistence: SharedPreferences + Gson (see "Known limitations" —
-  a Room / DataStore migration is the next P0 item, not done here)
+- Persistence: play history in Room (`data/db/`, `HistoryStore`
+  cache + one-time JSON migration); settings and caches still
+  SharedPreferences + Gson via `PrefsManager`
 - Tests / CI: GitHub Actions runs `testDebugUnitTest`,
   `lintDebug` and `assembleDebug` on push / PR to `main`
   (`.github/workflows/ci.yml`). Unit tests live under
@@ -68,11 +69,12 @@ Weekly may use the engine at a time.
 2. Non-local playback is 30 s previews only.
 3. No MediaSession / foreground service yet — background and
    lock-screen playback are incomplete.
-4. Persistence is SharedPreferences + Gson whole-JSON rewrites;
-   play history is capped at 5,000 timestamped entries (`v2`).
-   History writes are now off the main thread and the Last.fm
-   key is encrypted (P0 batch 2); the Room / DataStore migration
-   itself is still the next step, not done here.
+4. Play history (cap 5,000) lives in Room since the P1 Room
+   batch: single-row append + dedup + trim, in-memory cache for
+   the synchronous readers, legacy JSON migrated once and then
+   deleted (JSON fallback kept if Room cannot open). Settings
+   and caches are still SharedPreferences + Gson whole-JSON
+   rewrites; a DataStore migration is still pending.
 5. No ViewModel / DI yet — screens hold state with `remember`,
    `MusicPlayerManager` / `PrefsManager` are singletons.
 6. `targetSdk` is 35. (Accompanist Permissions removed in P1 batch 3; runtime permissions use Activity Result APIs via `ui/PermissionState.kt`.)
