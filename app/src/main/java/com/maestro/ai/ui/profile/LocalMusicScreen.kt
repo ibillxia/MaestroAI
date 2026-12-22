@@ -19,9 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
+import com.maestro.ai.ui.rememberPermissionState
 import com.maestro.ai.ai.GemmaCoordinator
 import com.maestro.ai.ai.MusicPortraitGenerator
 import com.maestro.ai.data.PrefsManager
@@ -37,17 +35,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalMusicScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
-        rememberPermissionState(Manifest.permission.READ_MEDIA_AUDIO)
-    } else {
-        rememberPermissionState(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    val audioPermission = rememberPermissionState(
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    )
 
     var localSongCount by remember { mutableIntStateOf(LocalMusicScanner.getCachedCount()) }
     var lastScanTime by remember { mutableLongStateOf(LocalMusicScanner.getLastScanTime()) }
@@ -96,7 +93,7 @@ fun LocalMusicScreen(onBack: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            if (!audioPermission.status.isGranted) {
+                            if (!audioPermission.isGranted) {
                                 TextButton(onClick = { audioPermission.launchPermissionRequest() }) {
                                     Text(S.grantAudioPermission, fontSize = 11.sp)
                                 }

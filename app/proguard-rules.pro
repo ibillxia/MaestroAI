@@ -2,9 +2,9 @@
 #
 # This file was missing while app/build.gradle.kts already referenced
 # it in the release build type, so `assembleRelease` could not run.
-# Release builds currently have minifyEnabled=false, so these rules
-# are mostly dormant; they exist so that enabling R8 later does not
-# silently break Gson / Retrofit / ExoPlayer / LiteRT-LM.
+# Release builds have minifyEnabled=true since P1 batch 3 and CI
+# builds assembleRelease, so these rules are live: they keep R8
+# from silently breaking Gson / Retrofit / ExoPlayer / LiteRT-LM.
 # Keep this file in sync with the dependency list in
 # gradle/libs.versions.toml.
 

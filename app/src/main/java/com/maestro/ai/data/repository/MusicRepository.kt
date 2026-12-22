@@ -3,6 +3,7 @@ package com.maestro.ai.data.repository
 import android.util.Log
 import com.google.gson.JsonObject
 import com.maestro.ai.BuildConfig
+import com.maestro.ai.data.ITunesCountry
 import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.api.DeezerApi
@@ -15,9 +16,23 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class MusicRepository {
+
+    /** iTunes storefront for this device / UI language (P1 batch 3). */
+    private val iTunesCountry: String
+        get() = ITunesCountry.forLocale(
+            Locale.getDefault().country,
+            PrefsManager.isEnglish
+        )
 
     companion object {
         private const val TAG = "MusicRepository"
@@ -176,7 +191,7 @@ class MusicRepository {
         // 2. Try iTunes
         if (remoteLimit > 0) {
             try {
-                val json = iTunesApi.search(term = keywords, limit = remoteLimit, country = "us")
+                val json = iTunesApi.search(term = keywords, limit = remoteLimit, country = iTunesCountry)
                 val r = json.getAsJsonArray("results")
                 if (r != null && r.size() > 0) {
                     results.addAll(r.mapNotNull { parseITunesTrack(it.asJsonObject) })
@@ -205,19 +220,32 @@ class MusicRepository {
 
     // ─── Enrich Last.fm songs with playback URLs from iTunes/Deezer ───
 
-    private suspend fun enrichWithPlaybackUrls(songs: List<Song>): List<Song> {
-        return songs.mapNotNull { song ->
-            if (!song.url.isNullOrBlank()) return@mapNotNull song
+    /**
+     * Enrich in parallel (P1 batch 3): previously one iTunes +
+     * Deezer round-trip per song, sequentially, so a 25-track
+     * playlist could take 25x the latency. Cap concurrency at 6
+     * to stay polite to both APIs; order is preserved.
+     */
+    private suspend fun enrichWithPlaybackUrls(songs: List<Song>): List<Song> =
+        coroutineScope {
+            val gate = Semaphore(6)
+            songs.map { song ->
+                async { gate.withPermit { enrichOne(song) } }
+            }.awaitAll().filterNotNull()
+        }
+
+    private suspend fun enrichOne(song: Song): Song? {
+            if (!song.url.isNullOrBlank()) return song
             // Search iTunes for a matching track to get preview URL + cover
             try {
                 val query = "${song.artist} ${song.name}"
-                val json = iTunesApi.search(term = query, limit = 3, country = "us")
+                val json = iTunesApi.search(term = query, limit = 3, country = iTunesCountry)
                 val results = json.getAsJsonArray("results")
                 val match = results?.firstOrNull()?.asJsonObject
                 if (match != null) {
                     val previewUrl = match.get("previewUrl")?.asString
                     if (!previewUrl.isNullOrBlank()) {
-                        return@mapNotNull song.copy(
+                        return song.copy(
                             url = previewUrl,
                             coverUrl = song.coverUrl.ifBlank {
                                 match.get("artworkUrl100")?.asString
@@ -230,7 +258,7 @@ class MusicRepository {
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {}
 
             // Fallback: try Deezer
             try {
@@ -241,7 +269,7 @@ class MusicRepository {
                     val preview = match.get("preview")?.asString
                     if (!preview.isNullOrBlank()) {
                         val album = match.getAsJsonObject("album")
-                        return@mapNotNull song.copy(
+                        return song.copy(
                             url = preview,
                             coverUrl = song.coverUrl.ifBlank {
                                 album?.get("cover_medium")?.asString ?: ""
@@ -249,10 +277,9 @@ class MusicRepository {
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {}
 
-            null // No playback URL found, skip
-        }
+            return null // No playback URL found, skip
     }
 
     // ─── Song URL (already embedded in Song.url) ───

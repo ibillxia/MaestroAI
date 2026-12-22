@@ -18,7 +18,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 on (P1 batch 3): proguard-rules.pro landed in P0
+            // batch 1 and CI now builds assembleRelease to verify.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -73,9 +76,6 @@ dependencies {
 
     // LiteRT-LM
     implementation(libs.litertlm.android)
-
-    // Accompanist Permissions
-    implementation(libs.accompanist.permissions)
 
     // Media3 ExoPlayer
     implementation(libs.media3.exoplayer)

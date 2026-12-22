@@ -26,9 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
+import com.maestro.ai.ui.rememberPermissionState
 import com.maestro.ai.ai.AudioAnalyzer
 import com.maestro.ai.ai.Gemma4Client
 import com.maestro.ai.ai.LocationWeatherHelper
@@ -42,7 +40,6 @@ import com.maestro.ai.ui.recommend.SongRow
 import kotlinx.coroutines.*
 import java.util.concurrent.Executors
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun SceneRecScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -86,8 +83,8 @@ fun SceneRecScreen(onBack: () -> Unit) {
             || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = customModelDir.ifBlank { null })
     }
 
-    LaunchedEffect(locationPermission.status.isGranted) {
-        if (locationPermission.status.isGranted) {
+    LaunchedEffect(locationPermission.isGranted) {
+        if (locationPermission.isGranted) {
             val info = locationWeatherHelper.getLocationWeather()
             if (info != null) {
                 currentCity = info.city
@@ -125,7 +122,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                 isModelLoading = false
                 statusText = S.modelReady
 
-                if (locationPermission.status.isGranted) {
+                if (locationPermission.isGranted) {
                     val info = locationWeatherHelper.getLocationWeather()
                     if (info != null) {
                         currentCity = info.city; currentWeather = info.weather; locationWeatherText = info.description
@@ -138,7 +135,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         if (bitmap != null && !bitmap.isRecycled) {
                             isSceneProcessing = true
                             val audioCtx = try {
-                                if (audioPermission.status.isGranted) audioAnalyzer.analyze() else null
+                                if (audioPermission.isGranted) audioAnalyzer.analyze() else null
                             } catch (e: Exception) { null }
 
                             try {
@@ -188,7 +185,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
 
         // Permission check
         item {
-            val needs = !cameraPermission.status.isGranted || !audioPermission.status.isGranted || !locationPermission.status.isGranted
+            val needs = !cameraPermission.isGranted || !audioPermission.isGranted || !locationPermission.isGranted
             if (needs) {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -197,15 +194,15 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         Text(S.needPermissions, style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
                         Spacer(Modifier.height(8.dp))
-                        if (!cameraPermission.status.isGranted) {
+                        if (!cameraPermission.isGranted) {
                             TextButton(onClick = { cameraPermission.launchPermissionRequest() }) {
                                 Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(S.grantCamera) }
                         }
-                        if (!audioPermission.status.isGranted) {
+                        if (!audioPermission.isGranted) {
                             TextButton(onClick = { audioPermission.launchPermissionRequest() }) {
                                 Icon(Icons.Filled.Mic, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(S.grantMic) }
                         }
-                        if (!locationPermission.status.isGranted) {
+                        if (!locationPermission.isGranted) {
                             TextButton(onClick = { locationPermission.launchPermissionRequest() }) {
                                 Icon(Icons.Filled.LocationOn, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(S.grantLocation) }
                         }
@@ -239,7 +236,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column {
-                    if (cameraPermission.status.isGranted && isAnalyzing) {
+                    if (cameraPermission.isGranted && isAnalyzing) {
                         Box(modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
                             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))) {
                             AndroidView(factory = { ctx ->
@@ -295,7 +292,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!isAnalyzing) {
                                 Button(onClick = { startAnalysis() }, modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(50), enabled = cameraPermission.status.isGranted) {
+                                    shape = RoundedCornerShape(50), enabled = cameraPermission.isGranted) {
                                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(S.startAnalysis) }
                             } else {
                                 OutlinedButton(onClick = { stopAnalysis() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
