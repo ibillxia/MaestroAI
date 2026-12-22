@@ -2,6 +2,7 @@ package com.maestro.ai.data.repository
 
 import android.util.Log
 import com.google.gson.JsonObject
+import com.maestro.ai.BuildConfig
 import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.api.DeezerApi
@@ -31,7 +32,10 @@ class MusicRepository {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                // BASIC logs full request URLs, including the Last.fm
+                // API key in the query string. Only log in debug builds.
+                level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
+                    else HttpLoggingInterceptor.Level.NONE
             })
             .build()
 

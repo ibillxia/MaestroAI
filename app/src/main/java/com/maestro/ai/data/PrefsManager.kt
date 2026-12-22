@@ -56,6 +56,24 @@ object PrefsManager {
         if (_prefs == null) {
             _prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             migrateLegacyHistoryIfNeeded()
+            migrateLastFmKeyToEncryptedStorage(context)
+        }
+    }
+
+    /**
+     * One-way migration of the Last.fm API key from plaintext
+     * SharedPreferences into EncryptedSharedPreferences. The
+     * plaintext copy is removed only after the encrypted write
+     * is confirmed; if encrypted storage is unavailable the
+     * plaintext key stays in place (see SecurePrefs).
+     */
+    private fun migrateLastFmKeyToEncryptedStorage(context: Context) {
+        SecurePrefs.init(context.applicationContext)
+        val plainKey = prefs.getString(KEY_LASTFM_API_KEY, "") ?: ""
+        if (plainKey.isBlank()) return
+        if (SecurePrefs.migrateFromPlaintext(plainKey)) {
+            prefs.edit().remove(KEY_LASTFM_API_KEY).apply()
+            Log.i(TAG, "Migrated Last.fm API key to encrypted storage")
         }
     }
 
@@ -66,9 +84,7 @@ object PrefsManager {
             val legacy = loadSongList(KEY_PLAY_HISTORY)
             val editor = p.edit()
             if (legacy.isNotEmpty()) {
-                val migrated = legacy.map {
-                    PlayHistoryEntry(it, playedAt = PlayHistoryEntry.LEGACY_TIMESTAMP)
-                }
+                val migrated = HistoryMigration.migrate(legacy)
                 editor.putString(KEY_PLAY_HISTORY_V2, gson.toJson(migrated))
             }
             editor
@@ -89,9 +105,15 @@ object PrefsManager {
         get() = prefs.getString(KEY_MODEL_DIR, "") ?: ""
         set(value) { prefs.edit().putString(KEY_MODEL_DIR, value).apply() }
 
+    // Stored encrypted when SecurePrefs is available; falls back to
+    // the legacy plaintext key until the one-way migration runs.
     var lastFmApiKey: String
-        get() = prefs.getString(KEY_LASTFM_API_KEY, "") ?: ""
-        set(value) { prefs.edit().putString(KEY_LASTFM_API_KEY, value).apply() }
+        get() = if (SecurePrefs.available) SecurePrefs.lastFmApiKey
+            else prefs.getString(KEY_LASTFM_API_KEY, "") ?: ""
+        set(value) {
+            if (SecurePrefs.available) SecurePrefs.lastFmApiKey = value
+            else prefs.edit().putString(KEY_LASTFM_API_KEY, value).apply()
+        }
 
     var language: String
         get() = prefs.getString(KEY_LANGUAGE, "zh") ?: "zh"
@@ -124,6 +146,7 @@ object PrefsManager {
         }
     }
 
+    @Synchronized
     fun savePlayHistoryV2(history: List<PlayHistoryEntry>) {
         try {
             val capped = history.take(MAX_HISTORY)

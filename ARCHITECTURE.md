@@ -70,9 +70,18 @@ Weekly may use the engine at a time.
    lock-screen playback are incomplete.
 4. Persistence is SharedPreferences + Gson whole-JSON rewrites;
    play history is capped at 5,000 timestamped entries (`v2`).
+   History writes are now off the main thread and the Last.fm
+   key is encrypted (P0 batch 2); the Room / DataStore migration
+   itself is still the next step, not done here.
 5. No ViewModel / DI yet — screens hold state with `remember`,
    `MusicPlayerManager` / `PrefsManager` are singletons.
 6. `targetSdk` is 35; Accompanist Permissions is unmaintained.
+7. `MANAGE_EXTERNAL_STORAGE` is intentionally retained for now:
+   the Gemma model is loaded by filesystem path from a
+   user-chosen directory, and SAF URIs alone cannot supply that
+   path. Dropping the permission needs a copy-to-private-storage
+   flow first. Cleartext traffic is already forbidden via
+   `network_security_config.xml` (all APIs are HTTPS).
 
 ## Where to change things
 

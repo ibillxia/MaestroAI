@@ -203,8 +203,13 @@ object MusicPlayerManager {
         if (current.size > MAX_HISTORY) current.subList(MAX_HISTORY, current.size).clear()
         _history.value = current
 
-        // Persist to disk (PrefsManager.savePlayHistoryV2 also caps to MAX_HISTORY)
-        PrefsManager.savePlayHistoryV2(current)
+        // Persist to disk off the main thread: serialising up to
+        // 5,000 entries to JSON on every play caused UI jank.
+        // PrefsManager.savePlayHistoryV2 also caps to MAX_HISTORY.
+        // The in-memory StateFlow above is already updated, so a
+        // slow / failed write never blocks playback.
+        val snapshot = current.toList()
+        scope.launch(Dispatchers.IO) { PrefsManager.savePlayHistoryV2(snapshot) }
     }
 
     fun release() {

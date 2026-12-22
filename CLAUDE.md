@@ -89,10 +89,14 @@ All persistent data stored via `PrefsManager` (SharedPreferences + Gson serializ
 | `local_songs_cache` | `List<Song>` | Survives app restart |
 | `recommend_*_cache` | Playlists + Songs | Survives app restart |
 | `custom_model_dir` | String | Persistent setting |
-| `lastfm_api_key` | String | Persistent setting |
+| `lastfm_api_key` | String (encrypted, see below) | Persistent setting |
 | `app_language` | `"zh"` / `"en"` | Persistent setting |
 
-`MusicPlayerManager.play()` auto-persists: history (cap 1000), current playlist, and pushes old playlist to recent (max 3).
+`MusicPlayerManager.play()` auto-persists: history (cap 5000, written on Dispatchers.IO so playback is never blocked by JSON serialisation), current playlist, and pushes old playlist to recent (max 3).
+
+### Secrets (P0 batch 2)
+
+The Last.fm API key is stored in `SecurePrefs` (EncryptedSharedPreferences, Android Keystore). `PrefsManager.init()` migrates a legacy plaintext key one-way and only then deletes the plaintext copy; if encrypted storage cannot be created the plaintext key stays in place. `MusicRepository`'s HTTP logging is `BASIC` in debug builds only — in release it is `NONE`, so the key never leaks into logcat via request URLs. Cleartext traffic is forbidden by `app/src/main/res/xml/network_security_config.xml`.
 
 ### i18n (Strings.kt)
 

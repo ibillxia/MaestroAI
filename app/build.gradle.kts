@@ -39,6 +39,9 @@ android {
 
     buildFeatures {
         compose = true
+        // MusicRepository gates HTTP logging on BuildConfig.DEBUG;
+        // AGP 8 does not generate BuildConfig unless enabled.
+        buildConfig = true
     }
 }
 
@@ -92,6 +95,9 @@ dependencies {
 
     // Location
     implementation(libs.play.services.location)
+
+    // Security: EncryptedSharedPreferences for the Last.fm API key
+    implementation(libs.security.crypto)
 
     // Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
     testImplementation(libs.junit)
