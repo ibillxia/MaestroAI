@@ -19,15 +19,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Song
-import com.maestro.ai.player.MusicPlayerManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MiniPlayerBar(onTap: () -> Unit = {}) {
-    val state by MusicPlayerManager.state.collectAsState()
+fun MiniPlayerBar(onTap: () -> Unit = {}, viewModel: PlayerViewModel = viewModel()) {
+    val state by viewModel.state.collectAsState()
     val song = state.currentSong ?: return
     val progress = if (state.duration > 0) state.position.toFloat() / state.duration else 0f
 
@@ -64,7 +63,7 @@ fun MiniPlayerBar(onTap: () -> Unit = {}) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
             }
-            IconButton(onClick = { MusicPlayerManager.togglePlayPause() }) {
+            IconButton(onClick = { viewModel.togglePlayPause() }) {
                 Icon(
                     if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     "Play/Pause", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
@@ -85,15 +84,15 @@ fun MiniPlayerBar(onTap: () -> Unit = {}) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaylistSheet(onDismiss: () -> Unit) {
-    val state by MusicPlayerManager.state.collectAsState()
+private fun PlaylistSheet(onDismiss: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
+    val state by viewModel.state.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // 0 = current, 1/2/3 = recent playlists
     var selectedTab by remember { mutableIntStateOf(0) }
-    val recentPlaylists = remember { PrefsManager.loadRecentPlaylists() }
+    val recentPlaylists = remember { viewModel.recentPlaylists() }
 
-    val isEn = PrefsManager.isEnglish
+    val isEn = viewModel.isEnglish
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -147,10 +146,10 @@ private fun PlaylistSheet(onDismiss: () -> Unit) {
                                 else Modifier)
                                 .clickable {
                                     if (selectedTab == 0) {
-                                        MusicPlayerManager.playAt(index)
+                                        viewModel.playAt(index)
                                     } else {
                                         // Switch to this historical playlist
-                                        MusicPlayerManager.play(song, displayList)
+                                        viewModel.play(song, displayList)
                                     }
                                     onDismiss()
                                 }

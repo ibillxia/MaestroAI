@@ -2,7 +2,6 @@ package com.maestro.ai.ui.profile
 
 import android.content.Intent
 import android.os.Build
-import android.os.Environment
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,56 +23,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maestro.ai.ai.Gemma4Client
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.ai.StoragePathUtil
-import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
-import com.maestro.ai.data.repository.MusicRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
     val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsState()
+    val currentLanguage = uiState.language
+    val customModelDir = uiState.modelDirInput
+    val foundModels = uiState.foundModels
+    val modelAvailable = uiState.modelAvailable
+    val hasAllFileAccess = uiState.hasAllFileAccess
+    val apiKeyInput = uiState.apiKeyInput
 
     var showApiInfo by remember { mutableStateOf(false) }
     var showApiKeyInput by remember { mutableStateOf(false) }
-    var apiKeyInput by remember { mutableStateOf(PrefsManager.lastFmApiKey) }
-    var currentLanguage by remember { mutableStateOf(PrefsManager.language) }
-
     var showModelSettings by remember { mutableStateOf(false) }
-    var customModelDir by remember { mutableStateOf(PrefsManager.modelDir) }
-    var foundModels by remember(customModelDir) {
-        mutableStateOf(
-            if (customModelDir.isNotBlank()) StoragePathUtil.listModelFiles(customModelDir)
-            else emptyList()
-        )
-    }
-    var modelAvailable by remember(customModelDir) {
-        mutableStateOf(
-            Gemma4Client.isModelAvailable(isE4B = false, context = context, customDir = customModelDir.ifBlank { null })
-                || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = customModelDir.ifBlank { null })
-        )
-    }
-
-    var hasAllFileAccess by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
-            else true
-        )
-    }
 
     val manageStorageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            hasAllFileAccess = Environment.isExternalStorageManager()
-            if (customModelDir.isNotBlank()) {
-                foundModels = StoragePathUtil.listModelFiles(customModelDir)
-                val dir = customModelDir.ifBlank { null }
-                modelAvailable = Gemma4Client.isModelAvailable(isE4B = false, context = context, customDir = dir)
-                    || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = dir)
-            }
-        }
+        viewModel.refreshAllFileAccess()
     }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -84,25 +57,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         context.contentResolver.takePersistableUriPermission(treeUri, takeFlags)
         val filePath = StoragePathUtil.treeUriToFilePath(treeUri)
         if (filePath != null) {
-            customModelDir = filePath
-            PrefsManager.modelDir = filePath
-            foundModels = StoragePathUtil.listModelFiles(filePath)
-            val dir = filePath
-            modelAvailable = Gemma4Client.isModelAvailable(isE4B = false, context = context, customDir = dir)
-                || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = dir)
+            viewModel.applyModelDir(filePath)
         } else {
             Toast.makeText(context, "无法解析路径，请手动输入", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    fun applyModelDir(path: String) {
-        val trimmed = path.trim()
-        customModelDir = trimmed
-        PrefsManager.modelDir = trimmed
-        foundModels = if (trimmed.isNotBlank()) StoragePathUtil.listModelFiles(trimmed) else emptyList()
-        val dir = trimmed.ifBlank { null }
-        modelAvailable = Gemma4Client.isModelAvailable(isE4B = false, context = context, customDir = dir)
-            || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = dir)
     }
 
     Scaffold(
@@ -143,12 +101,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         SingleChoiceSegmentedButtonRow {
                             SegmentedButton(
                                 selected = currentLanguage == "zh",
-                                onClick = { currentLanguage = "zh"; PrefsManager.language = "zh" },
+                                onClick = { viewModel.setLanguage("zh") },
                                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
                             ) { Text("中文", fontSize = 13.sp) }
                             SegmentedButton(
                                 selected = currentLanguage == "en",
-                                onClick = { currentLanguage = "en"; PrefsManager.language = "en" },
+                                onClick = { viewModel.setLanguage("en") },
                                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
                             ) { Text("English", fontSize = 13.sp) }
                         }
@@ -266,7 +224,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                                 OutlinedTextField(
                                     value = customModelDir,
-                                    onValueChange = { customModelDir = it },
+                                    onValueChange = { viewModel.onModelDirInputChange(it) },
                                     modifier = Modifier.fillMaxWidth(),
                                     placeholder = { Text("/storage/emulated/0/Download/models",
                                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)) },
@@ -283,12 +241,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         Spacer(Modifier.width(4.dp))
                                         Text(S.browse, fontSize = 12.sp)
                                     }
-                                    OutlinedButton(onClick = { applyModelDir(customModelDir) },
+                                    OutlinedButton(onClick = { viewModel.applyModelDir(customModelDir) },
                                         shape = RoundedCornerShape(50)) {
                                         Text(S.detectModel, fontSize = 12.sp)
                                     }
                                     if (customModelDir.isNotBlank()) {
-                                        OutlinedButton(onClick = { applyModelDir("") },
+                                        OutlinedButton(onClick = { viewModel.applyModelDir("") },
                                             shape = RoundedCornerShape(50)) {
                                             Text(S.clear, fontSize = 12.sp)
                                         }
@@ -309,8 +267,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SettingsItemRow(
                     icon = Icons.Filled.Key,
                     title = "Last.fm API Key",
-                    subtitle = if (PrefsManager.lastFmApiKey.isNotBlank())
-                        "已配置 (${PrefsManager.lastFmApiKey.take(8)}...)" else "未配置 — 配置后可获取排行榜数据",
+                    subtitle = if (uiState.hasApiKey)
+                        "已配置 (${apiKeyInput.take(8)}...)" else "未配置 — 配置后可获取排行榜数据",
                     onClick = { showApiKeyInput = !showApiKeyInput }
                 )
             }
@@ -331,7 +289,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
-                                value = apiKeyInput, onValueChange = { apiKeyInput = it },
+                                value = apiKeyInput, onValueChange = { viewModel.onApiKeyInputChange(it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = { Text("粘贴你的 API Key...", fontSize = 13.sp) },
                                 singleLine = true, shape = RoundedCornerShape(8.dp),
@@ -340,17 +298,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
-                                    val key = apiKeyInput.trim()
-                                    PrefsManager.lastFmApiKey = key
-                                    MusicRepository.lastFmApiKey = key
+                                    viewModel.saveApiKey()
                                     showApiKeyInput = false
                                     Toast.makeText(context, "API Key 已保存", Toast.LENGTH_SHORT).show()
                                 }, shape = RoundedCornerShape(50)) { Text(S.save, fontSize = 13.sp) }
-                                if (PrefsManager.lastFmApiKey.isNotBlank()) {
+                                if (uiState.hasApiKey) {
                                     OutlinedButton(onClick = {
-                                        apiKeyInput = ""
-                                        PrefsManager.lastFmApiKey = ""
-                                        MusicRepository.lastFmApiKey = ""
+                                        viewModel.clearApiKey()
                                         showApiKeyInput = false
                                     }, shape = RoundedCornerShape(50)) { Text(S.clear, fontSize = 13.sp) }
                                 }
