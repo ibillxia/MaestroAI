@@ -105,6 +105,9 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
+    // DataStore (settings; P1 DataStore batch)
+    implementation(libs.datastore.preferences)
+
     // Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
     testImplementation(libs.junit)
 }

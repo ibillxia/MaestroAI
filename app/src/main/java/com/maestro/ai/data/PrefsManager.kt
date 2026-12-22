@@ -59,6 +59,18 @@ object PrefsManager {
             migrateLastFmKeyToEncryptedStorage(context)
             // Play history now lives in Room; the JSON copy is
             // deleted only after a successful one-time migration.
+            SettingsStore.init(
+                context = context,
+                legacy = {
+                    AppSettings(
+                        modelDir = prefs.getString(KEY_MODEL_DIR, "") ?: "",
+                        language = prefs.getString(KEY_LANGUAGE, "zh") ?: "zh"
+                    )
+                },
+                onMigrated = {
+                    prefs.edit().remove(KEY_MODEL_DIR).remove(KEY_LANGUAGE).apply()
+                }
+            )
             HistoryStore.init(
                 context = context,
                 legacyEntries = { loadPlayHistoryV2Json() },
@@ -110,9 +122,16 @@ object PrefsManager {
     // Settings
     // ═══════════════════════════════════════
 
+    // Settings live in DataStore (SettingsStore) with an
+    // in-memory cache; SharedPreferences is only the fallback
+    // if DataStore cannot be opened.
     var modelDir: String
-        get() = prefs.getString(KEY_MODEL_DIR, "") ?: ""
-        set(value) { prefs.edit().putString(KEY_MODEL_DIR, value).apply() }
+        get() = SettingsStore.current { legacySettings() }.modelDir
+        set(value) {
+            if (!SettingsStore.setModelDir(value)) {
+                prefs.edit().putString(KEY_MODEL_DIR, value).apply()
+            }
+        }
 
     // Stored encrypted when SecurePrefs is available; falls back to
     // the legacy plaintext key until the one-way migration runs.
@@ -125,8 +144,17 @@ object PrefsManager {
         }
 
     var language: String
-        get() = prefs.getString(KEY_LANGUAGE, "zh") ?: "zh"
-        set(value) { prefs.edit().putString(KEY_LANGUAGE, value).apply() }
+        get() = SettingsStore.current { legacySettings() }.language
+        set(value) {
+            if (!SettingsStore.setLanguage(value)) {
+                prefs.edit().putString(KEY_LANGUAGE, value).apply()
+            }
+        }
+
+    private fun legacySettings(): AppSettings = AppSettings(
+        modelDir = prefs.getString(KEY_MODEL_DIR, "") ?: "",
+        language = prefs.getString(KEY_LANGUAGE, "zh") ?: "zh"
+    )
 
     val isEnglish: Boolean get() = language == "en"
 
