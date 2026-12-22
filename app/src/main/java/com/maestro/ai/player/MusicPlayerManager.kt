@@ -1,9 +1,15 @@
 package com.maestro.ai.player
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.maestro.ai.data.PrefsManager
@@ -19,12 +25,30 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * Singleton ExoPlayer manager. Handles playback, queue, state, and persistence.
+ *
+ * Since the P1 MediaSession batch the whole queue is loaded into
+ * ExoPlayer as media items (with metadata), and [PlaybackService]
+ * hosts a MediaSession on this player for notification /
+ * lock-screen / headset controls and background playback.
+ * External next/previous therefore arrive as media-item
+ * transitions, which the listener below syncs back into [state]
+ * and play history.
  */
 object MusicPlayerManager {
 
     private const val TAG = "MusicPlayer"
     private const val MAX_HISTORY = 5000
     private var player: ExoPlayer? = null
+    private var appContext: Context? = null
+
+    /** Songs actually loaded into ExoPlayer (non-blank URL), in queue order. */
+    private var playableQueue: List<Song> = emptyList()
+
+    // Guards against double-recording history when play() and the
+    // resulting media-item transition both fire for one song.
+    private var lastHistorySongId: Long = Long.MIN_VALUE
+    private var lastHistoryAtMs: Long = 0L
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     data class PlaybackState(
@@ -56,6 +80,7 @@ object MusicPlayerManager {
     private var progressJob: Job? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (player != null) return
 
         // Restore persisted history (v2, with timestamps)
@@ -67,22 +92,89 @@ object MusicPlayerManager {
             _state.value = _state.value.copy(playlist = savedPlaylist)
         }
 
-        player = ExoPlayer.Builder(context).build().apply {
-            addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    updateState()
-                    if (playbackState == Player.STATE_ENDED) {
-                        playNext()
-                    }
-                }
+        ensurePlayer(context)
+    }
 
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updateState()
-                    if (isPlaying) startProgressTracking() else stopProgressTracking()
+    /**
+     * Create the shared player if needed. Called from [init] and
+     * from [PlaybackService] (service may start before the UI).
+     */
+    fun ensurePlayer(context: Context): ExoPlayer {
+        appContext = context.applicationContext
+        player?.let { return it }
+        val created = ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        created.repeatMode = Player.REPEAT_MODE_ALL
+        created.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                updateState()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateState()
+                if (isPlaying) startProgressTracking() else stopProgressTracking()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Next/previous from notification, lock screen or
+                // auto-advance: sync UI state + history. The
+                // playlist-changed transition from play() is
+                // already handled there (history guard dedups).
+                val song = playableQueue.getOrNull(created.currentMediaItemIndex)
+                    ?: return
+                if (_state.value.currentSong?.id != song.id) {
+                    _state.value = _state.value.copy(
+                        currentSong = song,
+                        currentIndex = _state.value.playlist.indexOf(song)
+                            .coerceAtLeast(0),
+                        isLoading = false
+                    )
                 }
-            })
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    addToHistory(song)
+                }
+            }
+        })
+        player = created
+        return created
+    }
+
+    private fun startPlaybackService() {
+        val ctx = appContext ?: return
+        try {
+            ContextCompat.startForegroundService(
+                ctx,
+                Intent(ctx, PlaybackService::class.java)
+            )
+        } catch (e: Exception) {
+            // Background-start restrictions etc.: playback still
+            // works in-app, just without the media notification.
+            Log.w(TAG, "Could not start PlaybackService: ${e.message}")
         }
     }
+
+    private fun Song.toMediaItem(): MediaItem =
+        MediaItem.Builder()
+            .setUri(url)
+            .setMediaId(id.toString())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(name)
+                    .setArtist(artist)
+                    .setAlbumTitle(album.ifBlank { null })
+                    .setArtworkUri(coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .build()
+            )
+            .build()
 
     fun play(song: Song, playlist: List<Song> = emptyList()) {
         val idx = if (playlist.isNotEmpty()) playlist.indexOf(song).coerceAtLeast(0) else 0
@@ -106,15 +198,25 @@ object MusicPlayerManager {
 
         addToHistory(song)
 
-        val url = song.url
-        if (url.isNullOrBlank()) {
+        if (song.url.isNullOrBlank()) {
             Log.e(TAG, "No playback URL for ${song.name}")
             _state.value = _state.value.copy(isLoading = false)
             return
         }
         try {
+            // Load the whole queue so notification / lock-screen
+            // next-previous and auto-advance work through the
+            // MediaSession. Songs without a URL cannot be media
+            // items and are skipped in the player queue (they
+            // stay visible in the UI playlist).
+            playableQueue = queue.filter { !it.url.isNullOrBlank() }
+            val startIndex = playableQueue.indexOf(song).coerceAtLeast(0)
             player?.let { p ->
-                p.setMediaItem(MediaItem.fromUri(url))
+                p.setMediaItems(
+                    playableQueue.map { it.toMediaItem() },
+                    startIndex,
+                    /* startPositionMs = */ 0L
+                )
                 p.prepare()
                 p.play()
                 _state.value = _state.value.copy(
@@ -122,6 +224,7 @@ object MusicPlayerManager {
                     isLoading = false
                 )
             }
+            startPlaybackService()
         } catch (e: Exception) {
             Log.e(TAG, "play failed: ${e.message}")
             _state.value = _state.value.copy(isLoading = false)
@@ -143,6 +246,13 @@ object MusicPlayerManager {
     }
 
     fun playNext() {
+        val p = player
+        if (p != null && p.mediaItemCount > 0) {
+            // REPEAT_MODE_ALL wraps at the end, as before.
+            p.seekToNextMediaItem()
+            p.play()
+            return
+        }
         val s = _state.value
         if (s.playlist.isEmpty()) return
         val nextIdx = (s.currentIndex + 1) % s.playlist.size
@@ -150,6 +260,12 @@ object MusicPlayerManager {
     }
 
     fun playPrevious() {
+        val p = player
+        if (p != null && p.mediaItemCount > 0) {
+            p.seekToPreviousMediaItem()
+            p.play()
+            return
+        }
         val s = _state.value
         if (s.playlist.isEmpty()) return
         val prevIdx = if (s.currentIndex <= 0) s.playlist.size - 1 else s.currentIndex - 1
@@ -159,8 +275,15 @@ object MusicPlayerManager {
     /** Play a specific song from the current playlist by index */
     fun playAt(index: Int) {
         val s = _state.value
-        if (index in s.playlist.indices) {
-            play(s.playlist[index], s.playlist)
+        if (index !in s.playlist.indices) return
+        val song = s.playlist[index]
+        val p = player
+        val playableIndex = playableQueue.indexOf(song)
+        if (p != null && p.mediaItemCount > 0 && playableIndex >= 0) {
+            p.seekTo(playableIndex, 0L)
+            p.play()
+        } else {
+            play(song, s.playlist)
         }
     }
 
@@ -196,6 +319,9 @@ object MusicPlayerManager {
     @MainThread
     private fun addToHistory(song: Song) {
         val now = System.currentTimeMillis()
+        if (song.id == lastHistorySongId && now - lastHistoryAtMs < 2_000L) return
+        lastHistorySongId = song.id
+        lastHistoryAtMs = now
         val current = _history.value.toMutableList()
         // De-dup: drop any prior entries for this song id (keeps history visit-recency clean)
         current.removeAll { it.song.id == song.id }
