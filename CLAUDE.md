@@ -19,7 +19,7 @@ Requires **JDK 17+**. `gradle.properties` points to Android Studio's bundled JDK
 app/src/main/java/com/maestro/ai/
 ├── ai/          # On-device AI + scene analysis + TTS + location/weather
 ├── data/        # API layer, persistence, i18n strings, models
-├── player/      # ExoPlayer singleton playback manager
+├── player/      # ExoPlayer singleton + PlaybackService (MediaSession FGS)
 └── ui/          # Jetpack Compose screens + navigation
 ```
 
@@ -92,7 +92,7 @@ Play history is stored in Room (`data/db/PlayHistoryEntity`, accessed via `Histo
 | `lastfm_api_key` | String (encrypted, see below) | Persistent setting |
 | `app_language` | `"zh"` / `"en"` | Persistent setting |
 
-`MusicPlayerManager.play()` auto-persists: history (cap 5000, single-row Room insert on Dispatchers.IO so playback is never blocked), current playlist, and pushes old playlist to recent (max 3).
+`MusicPlayerManager.play()` loads the whole queue into ExoPlayer as media items (metadata included), starts `PlaybackService` (MediaSession foreground service: notification / lock-screen / headset controls, background playback), and auto-persists: history (cap 5000, single-row Room insert on Dispatchers.IO so playback is never blocked), current playlist, and pushes old playlist to recent (max 3).
 
 ### Secrets (P0 batch 2)
 

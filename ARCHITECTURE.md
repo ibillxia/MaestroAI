@@ -67,8 +67,13 @@ Weekly may use the engine at a time.
 1. Model is not in the APK — the user places the `.litertlm`
    file manually (see `README.md` "AI Model Setup").
 2. Non-local playback is 30 s previews only.
-3. No MediaSession / foreground service yet — background and
-   lock-screen playback are incomplete.
+3. Background playback via MediaSession since the P1
+   MediaSession batch: `PlaybackService` (mediaPlayback FGS)
+   hosts the session on the shared ExoPlayer, the whole queue
+   is loaded as media items with metadata, and notification /
+   lock-screen next-previous sync back into UI state + history.
+   Needs POST_NOTIFICATIONS on Android 13+ for the notification
+   UI (requested at startup; playback works without it).
 4. Play history (cap 5,000) lives in Room since the P1 Room
    batch: single-row append + dedup + trim, in-memory cache for
    the synchronous readers, legacy JSON migrated once and then

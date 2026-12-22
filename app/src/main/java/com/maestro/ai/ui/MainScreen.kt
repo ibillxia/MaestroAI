@@ -21,6 +21,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.maestro.ai.data.S
 import com.maestro.ai.player.MusicPlayerManager
+import android.os.Build
 import com.maestro.ai.ui.discover.DiscoverListScreen
 import com.maestro.ai.ui.discover.DjModeScreen
 import com.maestro.ai.ui.discover.PromptedRecScreen
@@ -62,6 +63,18 @@ fun MainScreen() {
 
     LaunchedEffect(Unit) {
         MusicPlayerManager.init(context)
+    }
+
+    // Media notification permission (Android 13+); without it
+    // background playback still works, just no notification UI.
+    if (Build.VERSION.SDK_INT >= 33) {
+        val notificationPermission =
+            rememberPermissionState(android.Manifest.permission.POST_NOTIFICATIONS)
+        LaunchedEffect(Unit) {
+            if (!notificationPermission.isGranted) {
+                notificationPermission.launchPermissionRequest()
+            }
+        }
     }
 
     if (showFullPlayer && playerState.currentSong != null) {
