@@ -1,6 +1,5 @@
 package com.maestro.ai.ui.discover
 
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,159 +14,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
-import com.maestro.ai.ai.DjBrain
-import com.maestro.ai.ai.Gemma4Client
-import com.maestro.ai.ai.TtsHelper
-import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
-import com.maestro.ai.data.model.Song
-import com.maestro.ai.data.repository.MusicRepository
-import com.maestro.ai.player.MusicPlayerManager
-import kotlinx.coroutines.*
-
-private enum class DjState { IDLE, PLAYING_SONG, DJ_TALKING }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DjModeScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val djBrain = remember { DjBrain() }
-    val ttsHelper = remember { TtsHelper(context) }
-    val repository = remember { MusicRepository() }
-    val gemmaClient = remember { Gemma4Client() }
-
-    // Initialize Gemma model for DJ commentary
-    LaunchedEffect(Unit) {
-        launch(Dispatchers.IO) {
-            try {
-                val customDir = PrefsManager.modelDir.takeIf { it.isNotBlank() }
-                if (Gemma4Client.isModelAvailable(false, context, customDir) ||
-                    Gemma4Client.isModelAvailable(true, context, customDir)) {
-                    val useFull = !Gemma4Client.isModelAvailable(false, context, customDir)
-                    gemmaClient.initModel(context, useFull, customDir, PrefsManager.isEnglish)
-                }
-            } catch (e: Exception) {
-                Log.w("DjMode", "Gemma init skipped: ${e.message}")
-            }
-        }
-    }
-
-    // Load DJ queue: persisted > current playlist > empty
-    var djQueue by remember {
-        val saved = PrefsManager.loadDjQueue()
-        val fallback = if (saved.isNotEmpty()) saved else MusicPlayerManager.state.value.playlist
-        mutableStateOf(fallback)
-    }
-    var isDjActive by remember { mutableStateOf(false) }
-    var djState by remember { mutableStateOf(DjState.IDLE) }
-    var currentDjScript by remember { mutableStateOf("") }
-    var djJob by remember { mutableStateOf<Job?>(null) }
-    var currentQueueIndex by remember { mutableIntStateOf(0) }
-
-    // Search
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var showSearch by remember { mutableStateOf(false) }
-
-    val playerState by MusicPlayerManager.state.collectAsState()
-
-    // Persist queue changes
-    LaunchedEffect(djQueue) {
-        PrefsManager.saveDjQueue(djQueue)
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            djJob?.cancel()
-            ttsHelper.stop()
-            ttsHelper.release()
-            gemmaClient.releaseIfIdle()
-        }
-    }
-
-    fun startDj() {
-        if (djQueue.isEmpty()) return
-        isDjActive = true
-        currentQueueIndex = 0
-
-        djJob = scope.launch {
-            while (isActive && isDjActive && currentQueueIndex < djQueue.size) {
-                val currentSong = djQueue[currentQueueIndex]
-
-                // DJ introduces the song BEFORE playing it
-                djState = DjState.DJ_TALKING
-                val prevSong = if (currentQueueIndex > 0) djQueue[currentQueueIndex - 1] else null
-                val introScript = if (currentQueueIndex == 0) {
-                    djBrain.generateIntro(currentSong, gemmaClient.takeIf { it.isInitialized })
-                } else {
-                    djBrain.generateScript(prevSong, currentSong, gemmaClient.takeIf { it.isInitialized })
-                }
-                currentDjScript = introScript
-                ttsHelper.speakAndWait(introScript)
-
-                if (!isDjActive || !isActive) break
-
-                // Play the song after DJ intro
-                djState = DjState.PLAYING_SONG
-                currentDjScript = ""
-                MusicPlayerManager.play(currentSong, djQueue)
-
-                // Wait for song to finish (poll every 500ms)
-                while (isActive && isDjActive) {
-                    delay(500)
-                    val ps = MusicPlayerManager.state.value
-                    if (!ps.isPlaying && ps.position > 0 && ps.duration > 0 &&
-                        ps.position >= ps.duration - 500) break
-                    if (!ps.isPlaying && ps.position == 0L && !ps.isLoading) {
-                        delay(2000) // Wait for playback to start
-                        if (!MusicPlayerManager.state.value.isPlaying) break
-                    }
-                }
-
-                if (!isDjActive || !isActive) break
-
-                currentQueueIndex++
-            }
-
-            isDjActive = false
-            djState = DjState.IDLE
-            currentDjScript = ""
-        }
-    }
-
-    fun stopDj() {
-        isDjActive = false
-        djJob?.cancel()
-        djJob = null
-        ttsHelper.stop()
-        MusicPlayerManager.pause()
-        djState = DjState.IDLE
-        currentDjScript = ""
-    }
-
-    fun searchSongs(query: String) {
-        if (query.isBlank()) return
-        isSearching = true
-        scope.launch {
-            searchResults = try { repository.searchSongs(query, 10) } catch (_: Exception) { emptyList() }
-            isSearching = false
-        }
-    }
+fun DjModeScreen(onBack: () -> Unit, viewModel: DjModeViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsState()
+    val djQueue = uiState.djQueue
+    val isDjActive = uiState.isDjActive
+    val djState = uiState.djState
+    val currentDjScript = uiState.currentDjScript
+    val currentQueueIndex = uiState.currentQueueIndex
+    val searchQuery = uiState.searchQuery
+    val searchResults = uiState.searchResults
+    val isSearching = uiState.isSearching
+    val showSearch = uiState.showSearch
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(S.aiRadioDj, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = { stopDj(); onBack() }) {
+                navigationIcon = { IconButton(onClick = { viewModel.stopDj(); onBack() }) {
                     Icon(Icons.Filled.ArrowBack, S.back) } }
             )
         }
@@ -231,28 +104,28 @@ fun DjModeScreen(onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!isDjActive) {
-                        Button(onClick = { startDj() }, modifier = Modifier.weight(1f),
+                        Button(onClick = { viewModel.startDj() }, modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(50), enabled = djQueue.size >= 2) {
                             Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(S.startDj, maxLines = 1)
                         }
                     } else {
-                        OutlinedButton(onClick = { stopDj() }, modifier = Modifier.weight(1f),
+                        OutlinedButton(onClick = { viewModel.stopDj() }, modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(50)) {
                             Icon(Icons.Filled.Stop, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(S.stopDj, maxLines = 1)
                         }
                     }
-                    OutlinedButton(onClick = { showSearch = !showSearch },
+                    OutlinedButton(onClick = { viewModel.toggleSearch() },
                         shape = RoundedCornerShape(50)) {
                         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(S.addSongs, fontSize = 13.sp, maxLines = 1)
                     }
                     if (djQueue.isNotEmpty() && !isDjActive) {
-                        OutlinedButton(onClick = { djQueue = emptyList() },
+                        OutlinedButton(onClick = { viewModel.clearQueue() },
                             shape = RoundedCornerShape(50)) {
                             Icon(Icons.Filled.DeleteSweep, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -271,13 +144,13 @@ fun DjModeScreen(onBack: () -> Unit) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
-                                    value = searchQuery, onValueChange = { searchQuery = it },
+                                    value = searchQuery, onValueChange = { viewModel.onSearchQueryChange(it) },
                                     modifier = Modifier.weight(1f),
                                     placeholder = { Text(S.searchSongs, fontSize = 13.sp) },
                                     singleLine = true, shape = RoundedCornerShape(20.dp),
                                     textStyle = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.width(8.dp))
-                                FilledIconButton(onClick = { searchSongs(searchQuery) },
+                                FilledIconButton(onClick = { viewModel.searchSongs() },
                                     enabled = searchQuery.isNotBlank() && !isSearching) {
                                     if (isSearching) CircularProgressIndicator(Modifier.size(18.dp),
                                         strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -299,22 +172,7 @@ fun DjModeScreen(onBack: () -> Unit) {
                                         Text(song.artist, fontSize = 11.sp, maxLines = 1,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    TextButton(onClick = {
-                                        if (djQueue.none { it.id == song.id }) {
-                                            djQueue = djQueue + song
-                                            // Generate and speak a brief intro for the added song
-                                            if (!isDjActive) {
-                                                scope.launch {
-                                                    val intro = djBrain.generateIntro(song, gemmaClient.takeIf { it.isInitialized })
-                                                    currentDjScript = intro
-                                                    djState = DjState.DJ_TALKING
-                                                    ttsHelper.speakAndWait(intro)
-                                                    djState = DjState.IDLE
-                                                    currentDjScript = ""
-                                                }
-                                            }
-                                        }
-                                    }) { Text(S.add, fontSize = 12.sp) }
+                                    TextButton(onClick = { viewModel.addToQueue(song) }) { Text(S.add, fontSize = 12.sp) }
                                 }
                             }
                         }
@@ -369,9 +227,7 @@ fun DjModeScreen(onBack: () -> Unit) {
                                 tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         }
                         if (!isDjActive) {
-                            IconButton(onClick = {
-                                djQueue = djQueue.toMutableList().also { it.removeAt(index) }
-                            }, modifier = Modifier.size(32.dp)) {
+                            IconButton(onClick = { viewModel.removeFromQueue(index) }, modifier = Modifier.size(32.dp)) {
                                 Icon(Icons.Filled.Close, "Remove",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(16.dp))

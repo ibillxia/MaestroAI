@@ -15,25 +15,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maestro.ai.data.PrefsManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.data.S
-import com.maestro.ai.data.repository.LocalMusicScanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenLocalMusic: () -> Unit,
-    onOpenRecentPlays: () -> Unit
+    onOpenRecentPlays: () -> Unit,
+    viewModel: ProfileViewModel = viewModel()
 ) {
-    var localCount by remember { mutableIntStateOf(LocalMusicScanner.getCachedCount()) }
-    var historyCount by remember { mutableIntStateOf(PrefsManager.loadPlayHistoryV2().size) }
+    val uiState by viewModel.uiState.collectAsState()
+    val localCount = uiState.localCount
+    val historyCount = uiState.historyCount
 
-    DisposableEffect(Unit) {
-        localCount = LocalMusicScanner.getCachedCount()
-        historyCount = PrefsManager.loadPlayHistoryV2().size
-        onDispose { }
-    }
+    LaunchedEffect(Unit) { viewModel.refresh() }
 
     LazyColumn(
         modifier = Modifier

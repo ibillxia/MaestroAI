@@ -1,6 +1,5 @@
 package com.maestro.ai.ui.profile
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -11,20 +10,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maestro.ai.ai.ShareCardRenderer
 import com.maestro.ai.data.S
 import com.maestro.ai.data.model.WeeklyReport
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShareCardSheet(report: WeeklyReport, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+fun ShareCardSheet(report: WeeklyReport, onDismiss: () -> Unit, viewModel: WeeklyReportViewModel) {
     val graphicsLayer = rememberGraphicsLayer()
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -43,26 +37,11 @@ fun ShareCardSheet(report: WeeklyReport, onDismiss: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val uri = ShareCardRenderer.renderToPng(context, graphicsLayer)
-                            val ok = ShareCardRenderer.saveToGallery(context, uri)
-                            Toast.makeText(
-                                context,
-                                if (ok) S.savedToGallery else S.savedToGalleryFailed,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
+                    onClick = { viewModel.saveShareCard(graphicsLayer) },
                     modifier = Modifier.weight(1f)
                 ) { Text(S.saveToGallery) }
                 Button(
-                    onClick = {
-                        scope.launch {
-                            val uri = ShareCardRenderer.renderToPng(context, graphicsLayer)
-                            ShareCardRenderer.launchShare(context, uri)
-                        }
-                    },
+                    onClick = { viewModel.shareShareCard(graphicsLayer) },
                     modifier = Modifier.weight(1f)
                 ) { Text(S.shareWeeklyReport) }
             }
