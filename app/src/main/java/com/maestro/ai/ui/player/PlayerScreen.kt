@@ -19,11 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.maestro.ai.data.S
-import com.maestro.ai.player.MusicPlayerManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
-fun PlayerScreen(onDismiss: () -> Unit) {
-    val state by MusicPlayerManager.state.collectAsState()
+fun PlayerScreen(onDismiss: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
+    val state by viewModel.state.collectAsState()
     val song = state.currentSong ?: run { onDismiss(); return }
 
     Box(
@@ -104,7 +104,7 @@ fun PlayerScreen(onDismiss: () -> Unit) {
             Slider(
                 value = progress,
                 onValueChange = { newVal ->
-                    MusicPlayerManager.seekTo((newVal * state.duration).toLong())
+                    viewModel.seekToFraction(newVal)
                 },
                 modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(
@@ -138,7 +138,7 @@ fun PlayerScreen(onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { MusicPlayerManager.playPrevious() }) {
+                IconButton(onClick = { viewModel.playPrevious() }) {
                     Icon(
                         Icons.Filled.SkipPrevious, "Previous",
                         modifier = Modifier.size(36.dp),
@@ -148,7 +148,7 @@ fun PlayerScreen(onDismiss: () -> Unit) {
 
                 // Large play/pause button
                 FilledIconButton(
-                    onClick = { MusicPlayerManager.togglePlayPause() },
+                    onClick = { viewModel.togglePlayPause() },
                     modifier = Modifier.size(64.dp),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -171,7 +171,7 @@ fun PlayerScreen(onDismiss: () -> Unit) {
                     }
                 }
 
-                IconButton(onClick = { MusicPlayerManager.playNext() }) {
+                IconButton(onClick = { viewModel.playNext() }) {
                     Icon(
                         Icons.Filled.SkipNext, "Next",
                         modifier = Modifier.size(36.dp),
