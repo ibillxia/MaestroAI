@@ -78,7 +78,7 @@ FusedLocation → LocationWeatherHelper → city + weather (wttr.in)
 
 ### Persistence (PrefsManager + Gson)
 
-All persistent data stored via `PrefsManager` (SharedPreferences + Gson serialization):
+Play history is stored in Room (`data/db/PlayHistoryEntity`, accessed via `HistoryStore` behind `PrefsManager.loadPlayHistoryV2()` / `appendPlayHistory()`; legacy `play_history_v2` JSON is migrated once and deleted). Everything else is stored via `PrefsManager` (SharedPreferences + Gson serialization):
 
 | Key | Data | Scope |
 |-----|------|-------|
@@ -92,7 +92,7 @@ All persistent data stored via `PrefsManager` (SharedPreferences + Gson serializ
 | `lastfm_api_key` | String (encrypted, see below) | Persistent setting |
 | `app_language` | `"zh"` / `"en"` | Persistent setting |
 
-`MusicPlayerManager.play()` auto-persists: history (cap 5000, written on Dispatchers.IO so playback is never blocked by JSON serialisation), current playlist, and pushes old playlist to recent (max 3).
+`MusicPlayerManager.play()` auto-persists: history (cap 5000, single-row Room insert on Dispatchers.IO so playback is never blocked), current playlist, and pushes old playlist to recent (max 3).
 
 ### Secrets (P0 batch 2)
 

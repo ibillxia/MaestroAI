@@ -57,6 +57,15 @@ object PrefsManager {
             _prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             migrateLegacyHistoryIfNeeded()
             migrateLastFmKeyToEncryptedStorage(context)
+            // Play history now lives in Room; the JSON copy is
+            // deleted only after a successful one-time migration.
+            HistoryStore.init(
+                context = context,
+                legacyEntries = { loadPlayHistoryV2Json() },
+                onMigrated = {
+                    prefs.edit().remove(KEY_PLAY_HISTORY_V2).apply()
+                }
+            )
         }
     }
 
@@ -135,7 +144,10 @@ object PrefsManager {
     // Play History V2 (with timestamps)
     // ═══════════════════════════════════════
 
-    fun loadPlayHistoryV2(): List<PlayHistoryEntry> {
+    fun loadPlayHistoryV2(): List<PlayHistoryEntry> =
+        HistoryStore.load { loadPlayHistoryV2Json() }
+
+    private fun loadPlayHistoryV2Json(): List<PlayHistoryEntry> {
         return try {
             val json = prefs.getString(KEY_PLAY_HISTORY_V2, null) ?: return emptyList()
             val type = object : TypeToken<List<PlayHistoryEntry>>() {}.type
@@ -148,6 +160,21 @@ object PrefsManager {
 
     @Synchronized
     fun savePlayHistoryV2(history: List<PlayHistoryEntry>) {
+        if (HistoryStore.replaceAll(history)) return
+        savePlayHistoryV2Json(history)
+    }
+
+    /**
+     * Record one play: single Room row insert (dedup + trim)
+     * instead of rewriting the whole history JSON. Falls back
+     * to the JSON snapshot only if Room is unavailable.
+     */
+    fun appendPlayHistory(entry: PlayHistoryEntry, snapshot: List<PlayHistoryEntry>) {
+        if (HistoryStore.append(entry)) return
+        savePlayHistoryV2Json(snapshot)
+    }
+
+    private fun savePlayHistoryV2Json(history: List<PlayHistoryEntry>) {
         try {
             val capped = history.take(MAX_HISTORY)
             val json = gson.toJson(capped)

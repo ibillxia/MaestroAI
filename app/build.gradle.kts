@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -98,6 +99,11 @@ dependencies {
 
     // Security: EncryptedSharedPreferences for the Last.fm API key
     implementation(libs.security.crypto)
+
+    // Room (play history; P1 Room batch)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
 
     // Unit tests (P0 batch 1: plain JUnit4 for pure JVM logic only)
     testImplementation(libs.junit)
