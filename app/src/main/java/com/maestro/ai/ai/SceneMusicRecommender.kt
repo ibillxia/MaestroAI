@@ -7,7 +7,11 @@ import com.maestro.ai.data.repository.MusicRepository
 /**
  * Bridges AI scene analysis output to music recommendations.
  * Parses Gemma 4's structured output, extracts keywords,
- * and calls NeteaseCloudMusicApi to search for matching songs.
+ * and calls MusicRepository (local → iTunes → Deezer) to search
+ * for matching songs.
+ *
+ * Output parsing lives in [AiOutputParser] (unit-tested); this
+ * class only owns the search + result assembly.
  */
 class SceneMusicRecommender {
 
@@ -73,34 +77,12 @@ class SceneMusicRecommender {
      * 氛围: xxx
      */
     private fun parseAiOutput(text: String): SceneResult {
-        var scene = ""
-        var keywords = listOf<String>()
-        var mood = ""
-
-        for (line in text.lines()) {
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("场景:") || trimmed.startsWith("场景：") -> {
-                    scene = trimmed.substringAfter(":").substringAfter("：").trim()
-                }
-                trimmed.startsWith("关键词:") || trimmed.startsWith("关键词：") -> {
-                    val kwText = trimmed.substringAfter(":").substringAfter("：").trim()
-                    keywords = kwText.split(",", "，", " ").map { it.trim() }.filter { it.isNotBlank() }
-                }
-                trimmed.startsWith("氛围:") || trimmed.startsWith("氛围：") -> {
-                    mood = trimmed.substringAfter(":").substringAfter("：").trim()
-                }
-            }
-        }
-
-        // Fallback: if parsing failed, use the whole text as keywords
-        if (keywords.isEmpty() && scene.isBlank()) {
-            val words = text.replace("\n", " ").split(" ", ",", "，")
-                .map { it.trim() }.filter { it.isNotBlank() && it.length > 1 }
-            keywords = words.take(5)
-            scene = text.lines().firstOrNull()?.take(50) ?: text.take(50)
-        }
-
-        return SceneResult(scene = scene, keywords = keywords, mood = mood, songs = emptyList())
+        val parsed = AiOutputParser.parseSceneOutput(text)
+        return SceneResult(
+            scene = parsed.scene,
+            keywords = parsed.keywords,
+            mood = parsed.mood,
+            songs = emptyList()
+        )
     }
 }

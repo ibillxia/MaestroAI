@@ -3,12 +3,8 @@ package com.maestro.ai.ai
 import android.content.Context
 import android.util.Log
 import com.maestro.ai.data.PrefsManager
-import com.maestro.ai.data.model.ArtistPlayStat
 import com.maestro.ai.data.model.GenreStat
-import com.maestro.ai.data.model.LanguageStat
 import com.maestro.ai.data.model.PlayHistoryEntry
-import com.maestro.ai.data.model.SongPlayStat
-import com.maestro.ai.data.model.WeeklyDelta
 import com.maestro.ai.data.model.WeeklyReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +14,9 @@ import java.util.TimeZone
 /**
  * Aggregates a single ISO calendar week (Mon 00:00 — next Mon 00:00, local time)
  * from PlayHistoryEntry data into a WeeklyReport.
+ *
+ * Pure aggregation lives in [WeeklyStats] (unit-tested); this object
+ * only owns caching, the Gemma keyword and persistence.
  */
 object WeeklyReportGenerator {
     private const val TAG = "WeeklyReportGenerator"
@@ -70,83 +69,43 @@ object WeeklyReportGenerator {
             !it.isLegacy && it.playedAt in (weekStart - WEEK_MS) until weekStart
         }
 
-        val totalPlays = thisWeek.size
-        val totalDuration = thisWeek.sumOf { it.song.duration }
-
-        val topSongs = thisWeek.groupBy { it.song.id }
-            .map { (_, plays) -> SongPlayStat(plays.first().song, plays.size) }
-            .sortedByDescending { it.playCount }
-            .take(5)
-
         val tagCache = PrefsManager.loadArtistTagCache()
-        val topArtists = thisWeek.groupBy { it.song.artist }
-            .map { (a, plays) ->
-                ArtistPlayStat(a, plays.size, tagCache[a]?.coverUrl.orEmpty())
-            }
-            .sortedByDescending { it.playCount }
-            .take(5)
-
-        val genreCounts = mutableMapOf<String, Int>()
-        thisWeek.forEach { entry ->
-            tagCache[entry.song.artist]?.genres?.firstOrNull()?.let { g ->
-                genreCounts.merge(g, 1, Int::plus)
-            }
-        }
-        val topGenres = genreCounts.entries
-            .sortedByDescending { it.value }
-            .take(3)
-            .map { GenreStat(it.key, it.value) }
-
         val isEn = PrefsManager.isEnglish
-        val langCounts = mutableMapOf<String, Int>()
-        thisWeek.forEach {
-            val code = MusicPortraitGenerator.detectLanguage("${it.song.name} ${it.song.artist}")
-            langCounts.merge(code, 1, Int::plus)
-        }
-        val topLanguages = langCounts.entries
-            .sortedByDescending { it.value }
-            .map { LanguageStat(it.key, languageDisplayName(it.key, isEn), it.value) }
-
-        val lastWeekArtists = lastWeek.map { it.song.artist }.toSet()
-        val newArtists = thisWeek.map { it.song.artist }.toSet()
-            .filter { it !in lastWeekArtists }
-            .toList()
-
-        val hourly = IntArray(24)
-        thisWeek.forEach { e ->
-            val cal = Calendar.getInstance(TimeZone.getDefault())
-                .apply { timeInMillis = e.playedAt }
-            hourly[cal.get(Calendar.HOUR_OF_DAY)]++
-        }
-        val hourlyList = hourly.toList()
+        val stats = WeeklyStats.aggregate(
+            thisWeek = thisWeek,
+            lastWeek = lastWeek,
+            genreByArtist = tagCache.mapValues { it.value.genres.firstOrNull() }
+                .filterValues { it != null }.mapValues { it.value!! },
+            coverByArtist = tagCache.mapValues { it.value.coverUrl },
+            languageCode = { song ->
+                MusicPortraitGenerator.detectLanguage("${song.name} ${song.artist}")
+            },
+            languageDisplay = { code -> languageDisplayName(code, isEn) }
+        )
 
         val keyword = try {
-            val gemmaResult = GemmaPortraitClient.summarizeWeek(context, topGenres, topArtists, hourlyList)
-            gemmaResult.ifBlank { templateKeyword(topGenres, hourlyList, isEn) }
+            val gemmaResult = GemmaPortraitClient.summarizeWeek(
+                context, stats.topGenres, stats.topArtists, stats.hourlyDistribution
+            )
+            gemmaResult.ifBlank { templateKeyword(stats.topGenres, stats.hourlyDistribution, isEn) }
         } catch (e: Exception) {
             Log.w(TAG, "Gemma keyword failed: ${e.message}")
-            templateKeyword(topGenres, hourlyList, isEn)
+            templateKeyword(stats.topGenres, stats.hourlyDistribution, isEn)
         }
-
-        val delta = if (lastWeek.isNotEmpty()) {
-            val pct = ((totalPlays - lastWeek.size) * 100) /
-                      lastWeek.size.coerceAtLeast(1)
-            WeeklyDelta(pct, newArtists.size)
-        } else null
 
         val report = WeeklyReport(
             weekStart = weekStart,
             weekEnd = weekEnd,
-            totalPlays = totalPlays,
-            totalDurationMs = totalDuration,
-            topSongs = topSongs,
-            topArtists = topArtists,
-            topGenres = topGenres,
-            topLanguages = topLanguages,
-            newArtists = newArtists,
-            hourlyDistribution = hourlyList,
+            totalPlays = stats.totalPlays,
+            totalDurationMs = stats.totalDurationMs,
+            topSongs = stats.topSongs,
+            topArtists = stats.topArtists,
+            topGenres = stats.topGenres,
+            topLanguages = stats.topLanguages,
+            newArtists = stats.newArtists,
+            hourlyDistribution = stats.hourlyDistribution,
             keyword = keyword,
-            deltaVsLastWeek = delta,
+            deltaVsLastWeek = stats.deltaVsLastWeek,
             generatedAt = System.currentTimeMillis()
         )
         PrefsManager.saveWeeklyReport(report)
