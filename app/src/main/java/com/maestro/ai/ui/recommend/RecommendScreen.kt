@@ -23,120 +23,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.maestro.ai.data.PrefsManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Playlist
 import com.maestro.ai.data.model.Song
-import com.maestro.ai.data.repository.MusicRepository
-import com.maestro.ai.player.MusicPlayerManager
-import kotlinx.coroutines.launch
-
-/** In-memory + disk cache so data survives tab switches and app restarts. */
-private object RecommendCache {
-    var playlists: List<Playlist> = emptyList()
-    var newSongs: List<Song> = emptyList()
-    var forYouGenrePlaylists: List<Playlist> = emptyList()
-    var forYouArtistPlaylists: List<Playlist> = emptyList()
-    var forYouPortraitGeneratedAt: Long = 0L
-    var loaded: Boolean = false
-
-    fun initFromDisk() {
-        if (loaded) return
-        val diskPlaylists = PrefsManager.loadRecommendPlaylists()
-        val diskSongs = PrefsManager.loadRecommendSongs()
-        if (diskPlaylists.isNotEmpty() || diskSongs.isNotEmpty()) {
-            playlists = diskPlaylists
-            newSongs = diskSongs
-            loaded = true
-        }
-    }
-
-    fun saveToDisk() {
-        PrefsManager.saveRecommendPlaylists(playlists)
-        PrefsManager.saveRecommendSongs(newSongs)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecommendScreen() {
-    val scope = rememberCoroutineScope()
-    val repository = remember { MusicRepository() }
-
-    // Try loading from disk on first composition
-    LaunchedEffect(Unit) { RecommendCache.initFromDisk() }
-
-    var playlists by remember { mutableStateOf(RecommendCache.playlists) }
-    var newSongs by remember { mutableStateOf(RecommendCache.newSongs) }
-    var isLoading by remember { mutableStateOf(!RecommendCache.loaded) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    // For You state
-    var forYouGenres by remember { mutableStateOf(RecommendCache.forYouGenrePlaylists) }
-    var forYouArtists by remember { mutableStateOf(RecommendCache.forYouArtistPlaylists) }
-    var showApiKeyHint by remember { mutableStateOf(false) }
-
-    // Selected playlist songs
-    var selectedPlaylistSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var selectedPlaylistName by remember { mutableStateOf<String?>(null) }
-    var loadingPlaylist by remember { mutableStateOf(false) }
-
-    fun loadData() {
-        isLoading = true
-        error = null
-        scope.launch {
-            try {
-                val p = repository.getRecommendedPlaylists(6)
-                val ns = repository.getNewSongs(20)
-                // Enrich playlists with cover from first song if missing
-                val enrichedPlaylists = p.map { playlist ->
-                    if (playlist.coverUrl.isNotBlank()) playlist
-                    else {
-                        try {
-                            val songs = repository.getPlaylistSongs(playlist.id)
-                            val cover = songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: ""
-                            playlist.copy(coverUrl = cover, songs = songs)
-                        } catch (_: Exception) { playlist }
-                    }
-                }
-                playlists = enrichedPlaylists
-                newSongs = ns
-                RecommendCache.playlists = enrichedPlaylists
-                RecommendCache.newSongs = ns
-                RecommendCache.loaded = true
-                RecommendCache.saveToDisk()
-                isLoading = false
-            } catch (e: Exception) {
-                error = e.message
-                isLoading = false
-            }
-        }
-    }
-
-    // Auto-load on first launch if cache is empty + load For You from portrait
-    LaunchedEffect(Unit) {
-        if (!RecommendCache.loaded) loadData()
-
-        val portrait = PrefsManager.loadMusicPortrait()
-        when {
-            portrait != null && MusicRepository.lastFmApiKey.isNotBlank() -> {
-                if (RecommendCache.forYouPortraitGeneratedAt != portrait.generatedAt
-                    || RecommendCache.forYouGenrePlaylists.isEmpty()) {
-                    val genres = repository.getForYouGenrePlaylists(portrait, max = 3)
-                    val artists = repository.getForYouArtistPlaylists(portrait, max = 3)
-                    forYouGenres = genres
-                    forYouArtists = artists
-                    RecommendCache.forYouGenrePlaylists = genres
-                    RecommendCache.forYouArtistPlaylists = artists
-                    RecommendCache.forYouPortraitGeneratedAt = portrait.generatedAt
-                }
-            }
-            portrait != null && MusicRepository.lastFmApiKey.isBlank() -> {
-                showApiKeyHint = true
-            }
-            else -> Unit
-        }
-    }
+fun RecommendScreen(viewModel: RecommendViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsState()
+    val playlists = uiState.playlists
+    val newSongs = uiState.newSongs
+    val isLoading = uiState.isLoading
+    val error = uiState.error
+    val forYouGenres = uiState.forYouGenres
+    val forYouArtists = uiState.forYouArtists
+    val showApiKeyHint = uiState.showApiKeyHint
+    val selectedPlaylistSongs = uiState.selectedPlaylistSongs
+    val selectedPlaylistName = uiState.selectedPlaylistName
+    val loadingPlaylist = uiState.loadingPlaylist
 
     LazyColumn(
         modifier = Modifier
@@ -160,7 +65,7 @@ fun RecommendScreen() {
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { loadData() }) {
+                IconButton(onClick = { viewModel.loadData() }) {
                     Icon(Icons.Filled.Refresh, "Refresh",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -188,7 +93,7 @@ fun RecommendScreen() {
                     Text(error ?: "", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { loadData() }) { Text(S.retry) }
+                    Button(onClick = { viewModel.loadData() }) { Text(S.retry) }
                 }
             }
             return@LazyColumn
@@ -213,15 +118,7 @@ fun RecommendScreen() {
                     items(forYouGenres + forYouArtists) { playlist ->
                         PlaylistCard(
                             playlist = playlist,
-                            onClick = {
-                                loadingPlaylist = true
-                                selectedPlaylistName = playlist.name
-                                scope.launch {
-                                    val songs = repository.getPlaylistSongs(playlist.id)
-                                    selectedPlaylistSongs = songs
-                                    loadingPlaylist = false
-                                }
-                            }
+                            onClick = { viewModel.openPlaylist(playlist) }
                         )
                     }
                 }
@@ -259,27 +156,7 @@ fun RecommendScreen() {
                     items(playlists) { playlist ->
                         PlaylistCard(
                             playlist = playlist,
-                            onClick = {
-                                loadingPlaylist = true
-                                selectedPlaylistName = playlist.name
-                                scope.launch {
-                                    val songs = repository.getPlaylistSongs(playlist.id)
-                                    selectedPlaylistSongs = songs
-                                    loadingPlaylist = false
-                                    // Update playlist cover if empty
-                                    if (playlist.coverUrl.isBlank()) {
-                                        val cover = songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-                                        if (!cover.isNullOrBlank()) {
-                                            val updated = playlists.map {
-                                                if (it.id == playlist.id) it.copy(coverUrl = cover) else it
-                                            }
-                                            playlists = updated
-                                            RecommendCache.playlists = updated
-                                            RecommendCache.saveToDisk()
-                                        }
-                                    }
-                                }
-                            }
+                            onClick = { viewModel.openPlaylist(playlist, updateCoverIfMissing = true) }
                         )
                     }
                 }
@@ -307,7 +184,7 @@ fun RecommendScreen() {
             } else {
                 itemsIndexed(selectedPlaylistSongs) { index, song ->
                     SongRow(song = song, index = index + 1) {
-                        MusicPlayerManager.play(song, selectedPlaylistSongs)
+                        viewModel.play(song, selectedPlaylistSongs)
                     }
                 }
             }
@@ -327,7 +204,7 @@ fun RecommendScreen() {
             }
             itemsIndexed(newSongs) { index, song ->
                 SongRow(song = song, index = index + 1) {
-                    MusicPlayerManager.play(song, newSongs)
+                    viewModel.play(song, newSongs)
                 }
             }
         }

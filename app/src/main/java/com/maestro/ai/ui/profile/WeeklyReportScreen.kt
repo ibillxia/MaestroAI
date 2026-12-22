@@ -13,36 +13,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maestro.ai.ai.WeeklyReportGenerator
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.data.S
-import com.maestro.ai.data.model.WeeklyReport
 import com.maestro.ai.ui.profile.components.HourlyChart
 import com.maestro.ai.ui.profile.components.WeeklyKeywordCard
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WeeklyReportScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val weeks = remember { WeeklyReportGenerator.availableWeekStarts(4) }
-    var selectedWeekStart by remember { mutableLongStateOf(weeks.first()) }
-    var report by remember { mutableStateOf<WeeklyReport?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var showShareSheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(selectedWeekStart) {
-        loading = true
-        scope.launch {
-            report = WeeklyReportGenerator.generate(context, selectedWeekStart)
-            loading = false
-        }
-    }
+fun WeeklyReportScreen(onBack: () -> Unit, viewModel: WeeklyReportViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsState()
+    val weeks = uiState.weeks
+    val selectedWeekStart = uiState.selectedWeekStart
+    val report = uiState.report
+    val loading = uiState.loading
+    val showShareSheet = uiState.showShareSheet
 
     Scaffold(
         topBar = {
@@ -56,7 +43,7 @@ fun WeeklyReportScreen(onBack: () -> Unit) {
                 actions = {
                     val current = report
                     if (current != null && current.totalPlays > 0) {
-                        IconButton(onClick = { showShareSheet = true }) {
+                        IconButton(onClick = { viewModel.setShowShareSheet(true) }) {
                             Icon(Icons.Filled.IosShare, S.generateShareCard)
                         }
                     }
@@ -78,7 +65,7 @@ fun WeeklyReportScreen(onBack: () -> Unit) {
                     items(weeks) { ws ->
                         FilterChip(
                             selected = ws == selectedWeekStart,
-                            onClick = { selectedWeekStart = ws },
+                            onClick = { viewModel.selectWeek(ws) },
                             label = { Text(weekChipLabel(weeks, ws), fontSize = 12.sp) }
                         )
                     }
@@ -185,7 +172,7 @@ fun WeeklyReportScreen(onBack: () -> Unit) {
 
     val r = report
     if (showShareSheet && r != null) {
-        ShareCardSheet(report = r, onDismiss = { showShareSheet = false })
+        ShareCardSheet(report = r, onDismiss = { viewModel.setShowShareSheet(false) }, viewModel = viewModel)
     }
 }
 

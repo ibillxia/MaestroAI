@@ -1,11 +1,5 @@
 package com.maestro.ai.ui.discover
 
-import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,87 +17,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
-import com.maestro.ai.ai.ChatRecommender
 import com.maestro.ai.data.S
 import com.maestro.ai.data.model.Song
-import com.maestro.ai.player.MusicPlayerManager
-import kotlinx.coroutines.launch
-
-private data class ChatMessage(
-    val role: String, // "user", "assistant", "songs"
-    val text: String = "",
-    val songs: List<Song> = emptyList()
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PromptedRecScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+fun PromptedRecScreen(onBack: () -> Unit, viewModel: PromptedRecViewModel = viewModel()) {
     val listState = rememberLazyListState()
+    val uiState by viewModel.uiState.collectAsState()
+    val messages = uiState.messages
+    val inputText = uiState.inputText
+    val isLoading = uiState.isLoading
+    val isListening = uiState.isListening
 
-    val chatRecommender = remember { ChatRecommender() }
-    var messages by remember { mutableStateOf(listOf(ChatMessage("assistant", S.chatWelcome))) }
-    var inputText by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var isListening by remember { mutableStateOf(false) }
-
-    // Speech recognizer
-    val speechRecognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
-    DisposableEffect(Unit) { onDispose { speechRecognizer.destroy() } }
-
-    fun sendMessage(text: String) {
-        if (text.isBlank() || isLoading) return
-        val userMsg = ChatMessage("user", text)
-        messages = messages + userMsg
-        inputText = ""
-        isLoading = true
-
-        scope.launch {
-            val result = chatRecommender.chat(text)
-            messages = messages + ChatMessage("assistant", result.reply)
-            if (result.songs.isNotEmpty()) {
-                messages = messages + ChatMessage("songs", songs = result.songs)
-            }
-            isLoading = false
-            listState.animateScrollToItem(messages.size - 1)
-        }
-    }
-
-    fun startVoiceInput() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
-        isListening = true
-
-        speechRecognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                if (!matches.isNullOrEmpty()) {
-                    inputText = matches[0]
-                }
-                isListening = false
-            }
-            override fun onError(error: Int) { isListening = false }
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        try { speechRecognizer.startListening(intent) }
-        catch (e: Exception) { isListening = false; Log.e("PromptedRec", "Speech error: ${e.message}") }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
     Scaffold(
@@ -116,10 +50,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        chatRecommender.clearHistory()
-                        messages = listOf(ChatMessage("assistant", S.chatWelcome))
-                    }) { Icon(Icons.Filled.DeleteSweep, S.clearChat) }
+                    IconButton(onClick = { viewModel.clearChat() }) { Icon(Icons.Filled.DeleteSweep, S.clearChat) }
                 }
             )
         },
@@ -132,7 +63,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Voice button
-                    IconButton(onClick = { startVoiceInput() }, enabled = !isListening) {
+                    IconButton(onClick = { viewModel.startVoiceInput() }, enabled = !isListening) {
                         Icon(
                             if (isListening) Icons.Filled.GraphicEq else Icons.Filled.Mic,
                             S.voiceInput,
@@ -143,7 +74,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
 
                     OutlinedTextField(
                         value = if (isListening) S.listening else inputText,
-                        onValueChange = { inputText = it },
+                        onValueChange = { viewModel.onInputChange(it) },
                         modifier = Modifier.weight(1f),
                         placeholder = { Text(S.chatPlaceholder, fontSize = 14.sp) },
                         singleLine = true,
@@ -155,7 +86,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
 
                     FilledIconButton(
-                        onClick = { sendMessage(inputText) },
+                        onClick = { viewModel.sendMessage() },
                         enabled = inputText.isNotBlank() && !isLoading,
                         shape = CircleShape
                     ) {
@@ -176,7 +107,7 @@ fun PromptedRecScreen(onBack: () -> Unit) {
                 when (msg.role) {
                     "user" -> UserBubble(msg.text)
                     "assistant" -> AssistantBubble(msg.text)
-                    "songs" -> SongCards(msg.songs)
+                    "songs" -> SongCards(msg.songs) { song -> viewModel.play(song, msg.songs) }
                 }
             }
         }
@@ -216,7 +147,7 @@ private fun AssistantBubble(text: String) {
 }
 
 @Composable
-private fun SongCards(songs: List<Song>) {
+private fun SongCards(songs: List<Song>, onPlay: (Song) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -227,7 +158,7 @@ private fun SongCards(songs: List<Song>) {
                 modifier = Modifier.width(150.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                onClick = { MusicPlayerManager.play(song, songs) }
+                onClick = { onPlay(song) }
             ) {
                 Column {
                     if (song.coverUrl.isNotBlank()) {

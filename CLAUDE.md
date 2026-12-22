@@ -108,7 +108,7 @@ Scans device via `MediaStore.Audio`, builds `Song` objects with `content://` URI
 
 ### State Management
 
-ViewModels: `PlayerViewModel` (PlayerScreen/MiniPlayerBar) and `SettingsViewModel` (SettingsScreen) since the P1 ViewModel batch; other screens still use `remember { mutableStateOf() }`. `MusicPlayerManager` is a singleton `object` with `StateFlow<PlaybackState>` and `StateFlow<List<Song>>` (history). `RecommendCache` is a singleton with disk-backed session cache.
+ViewModels for every screen since the P1 ViewModel batches (Player/Settings, then Recommend/Scene/Prompted/DJ/LocalMusic/WeeklyReport/RecentPlays/Profile/Main); screens keep only pure UI toggles in `remember`. `MusicPlayerManager` is a singleton `object` with `StateFlow<PlaybackState>` and `StateFlow<List<Song>>` (history). `RecommendCache` is a singleton with disk-backed session cache.
 
 ## Key Dependencies
 

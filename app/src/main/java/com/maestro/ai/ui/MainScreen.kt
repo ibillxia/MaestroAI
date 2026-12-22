@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -20,7 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.maestro.ai.data.S
-import com.maestro.ai.player.MusicPlayerManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 import android.os.Build
 import com.maestro.ai.ui.discover.DiscoverListScreen
 import com.maestro.ai.ui.discover.DjModeScreen
@@ -52,18 +51,13 @@ enum class BottomTab(
 }
 
 @Composable
-fun MainScreen() {
-    val context = LocalContext.current
+fun MainScreen(viewModel: MainViewModel = viewModel()) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val playerState by MusicPlayerManager.state.collectAsState()
-    var showFullPlayer by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        MusicPlayerManager.init(context)
-    }
+    val playerState by viewModel.playerState.collectAsState()
+    val showFullPlayer by viewModel.showFullPlayer.collectAsState()
 
     // Media notification permission (Android 13+); without it
     // background playback still works, just no notification UI.
@@ -78,7 +72,7 @@ fun MainScreen() {
     }
 
     if (showFullPlayer && playerState.currentSong != null) {
-        PlayerScreen(onDismiss = { showFullPlayer = false })
+        PlayerScreen(onDismiss = { viewModel.setShowFullPlayer(false) })
         return
     }
 
@@ -90,7 +84,7 @@ fun MainScreen() {
             if (showBottomBar) {
                 Column {
                     if (playerState.currentSong != null) {
-                        MiniPlayerBar(onTap = { showFullPlayer = true })
+                        MiniPlayerBar(onTap = { viewModel.setShowFullPlayer(true) })
                     }
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -131,7 +125,7 @@ fun MainScreen() {
             } else {
                 // Still show mini player on sub-pages
                 if (playerState.currentSong != null) {
-                    MiniPlayerBar(onTap = { showFullPlayer = true })
+                    MiniPlayerBar(onTap = { viewModel.setShowFullPlayer(true) })
                 }
             }
         }

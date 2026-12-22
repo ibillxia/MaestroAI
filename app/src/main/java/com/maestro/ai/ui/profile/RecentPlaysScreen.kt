@@ -13,51 +13,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maestro.ai.ai.WeeklyReportGenerator
-import com.maestro.ai.data.PrefsManager
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.data.S
-import com.maestro.ai.data.model.PlayHistoryEntry
-import com.maestro.ai.player.MusicPlayerManager
 import com.maestro.ai.ui.recommend.SongRow
-import kotlinx.coroutines.launch
-
-private enum class HistoryFilter { All, ThisWeek, LastWeek }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecentPlaysScreen(onBack: () -> Unit, onOpenReport: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val entries by remember { mutableStateOf(PrefsManager.loadPlayHistoryV2()) }
-    var filter by remember { mutableStateOf(HistoryFilter.All) }
-
-    var thisWeekReport by remember {
-        mutableStateOf(
-            PrefsManager.loadWeeklyReports()[WeeklyReportGenerator.currentWeekStart()]
-        )
-    }
-    LaunchedEffect(Unit) {
-        scope.launch {
-            thisWeekReport = WeeklyReportGenerator.generate(
-                context, WeeklyReportGenerator.currentWeekStart()
-            )
-        }
-    }
-
-    val weekStart = WeeklyReportGenerator.currentWeekStart()
-    val weekEnd = weekStart + 7L * 24 * 3600 * 1000L
-    val lastWeekStart = weekStart - 7L * 24 * 3600 * 1000L
-    val filteredEntries: List<PlayHistoryEntry> = remember(entries, filter) {
-        when (filter) {
-            HistoryFilter.All -> entries
-            HistoryFilter.ThisWeek -> entries.filter { !it.isLegacy && it.playedAt in weekStart until weekEnd }
-            HistoryFilter.LastWeek -> entries.filter { !it.isLegacy && it.playedAt in lastWeekStart until weekStart }
-        }
-    }
+fun RecentPlaysScreen(
+    onBack: () -> Unit,
+    onOpenReport: () -> Unit,
+    viewModel: RecentPlaysViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val filter = uiState.filter
+    val thisWeekReport = uiState.thisWeekReport
+    val weekStart = uiState.weekStart
+    val weekEnd = uiState.weekEnd
+    val filteredEntries = uiState.filteredEntries
 
     Scaffold(
         topBar = {
@@ -91,17 +66,17 @@ fun RecentPlaysScreen(onBack: () -> Unit, onOpenReport: () -> Unit) {
                 ) {
                     FilterChip(
                         selected = filter == HistoryFilter.All,
-                        onClick = { filter = HistoryFilter.All },
+                        onClick = { viewModel.setFilter(HistoryFilter.All) },
                         label = { Text(S.filterAll, fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = filter == HistoryFilter.ThisWeek,
-                        onClick = { filter = HistoryFilter.ThisWeek },
+                        onClick = { viewModel.setFilter(HistoryFilter.ThisWeek) },
                         label = { Text(S.filterThisWeek, fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = filter == HistoryFilter.LastWeek,
-                        onClick = { filter = HistoryFilter.LastWeek },
+                        onClick = { viewModel.setFilter(HistoryFilter.LastWeek) },
                         label = { Text(S.filterLastWeek, fontSize = 12.sp) }
                     )
                 }
@@ -124,7 +99,7 @@ fun RecentPlaysScreen(onBack: () -> Unit, onOpenReport: () -> Unit) {
                 itemsIndexed(filteredEntries) { idx, entry ->
                     Column {
                         SongRow(song = entry.song, index = idx + 1) {
-                            MusicPlayerManager.play(entry.song, filteredEntries.map { it.song })
+                            viewModel.playEntry(entry, filteredEntries)
                         }
                         Text(
                             relativeTime(entry.playedAt),

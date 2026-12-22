@@ -1,6 +1,5 @@
 package com.maestro.ai.ui.discover
 
-import android.graphics.Bitmap
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -19,151 +18,50 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.ui.rememberPermissionState
-import com.maestro.ai.ai.AudioAnalyzer
-import com.maestro.ai.ai.Gemma4Client
-import com.maestro.ai.ai.LocationWeatherHelper
 import com.maestro.ai.ai.SceneAnalyzer
-import com.maestro.ai.ai.SceneMusicRecommender
-import com.maestro.ai.data.PrefsManager
 import com.maestro.ai.data.S
-import com.maestro.ai.data.model.Song
-import com.maestro.ai.player.MusicPlayerManager
 import com.maestro.ai.ui.recommend.SongRow
-import kotlinx.coroutines.*
 import java.util.concurrent.Executors
 
 @Composable
-fun SceneRecScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
+fun SceneRecScreen(onBack: () -> Unit, viewModel: SceneRecViewModel = viewModel()) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
 
     val cameraPermission = rememberPermissionState(android.Manifest.permission.CAMERA)
     val audioPermission = rememberPermissionState(android.Manifest.permission.RECORD_AUDIO)
     val locationPermission = rememberPermissionState(android.Manifest.permission.ACCESS_FINE_LOCATION)
 
-    val gemmaClient = remember { Gemma4Client() }
-    val audioAnalyzer = remember { AudioAnalyzer(context) }
-    val locationWeatherHelper = remember { LocationWeatherHelper(context) }
-    val recommender = remember { SceneMusicRecommender() }
-
-    var isAnalyzing by remember { mutableStateOf(false) }
-    var sceneText by remember { mutableStateOf("") }
-    var sceneMood by remember { mutableStateOf("") }
-    var sceneKeywords by remember { mutableStateOf<List<String>>(emptyList()) }
-    var recommendedSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var isModelLoading by remember { mutableStateOf(false) }
-    var isSceneProcessing by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf(S.tapToStart) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    var locationWeatherText by remember { mutableStateOf("") }
-    var currentCity by remember { mutableStateOf("") }
-    var currentWeather by remember { mutableStateOf("") }
-
-    var manualQuery by remember { mutableStateOf("") }
-    var showManualInput by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsState()
+    val isAnalyzing = uiState.isAnalyzing
+    val sceneText = uiState.sceneText
+    val sceneMood = uiState.sceneMood
+    val sceneKeywords = uiState.sceneKeywords
+    val recommendedSongs = uiState.recommendedSongs
+    val isModelLoading = uiState.isModelLoading
+    val isSceneProcessing = uiState.isSceneProcessing
+    val statusText = uiState.statusText
+    val errorText = uiState.errorText
+    val currentCity = uiState.currentCity
+    val currentWeather = uiState.currentWeather
+    val manualQuery = uiState.manualQuery
+    val showManualInput = uiState.showManualInput
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    var latestBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var analyzeJob by remember { mutableStateOf<Job?>(null) }
-
-    // Read persisted model dir
-    val customModelDir = PrefsManager.modelDir
-    val modelAvailable = remember(customModelDir) {
-        Gemma4Client.isModelAvailable(isE4B = false, context = context, customDir = customModelDir.ifBlank { null })
-            || Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = customModelDir.ifBlank { null })
-    }
 
     LaunchedEffect(locationPermission.isGranted) {
-        if (locationPermission.isGranted) {
-            val info = locationWeatherHelper.getLocationWeather()
-            if (info != null) {
-                currentCity = info.city
-                currentWeather = info.weather
-                locationWeatherText = info.description
-            }
-        }
+        if (locationPermission.isGranted) viewModel.refreshLocationWeather()
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            analyzeJob?.cancel()
-            gemmaClient.releaseIfIdle()
-            analysisExecutor.shutdown()
-        }
-    }
-
-    fun startAnalysis() {
-        if (!modelAvailable) {
-            showManualInput = true
-            statusText = S.noModelHint
-            return
-        }
-
-        isAnalyzing = true
-        isModelLoading = true
-        statusText = S.modelLoading
-        errorText = null
-
-        scope.launch {
-            try {
-                val dir = customModelDir.ifBlank { null }
-                val useFull = Gemma4Client.isModelAvailable(isE4B = true, context = context, customDir = dir)
-                gemmaClient.initModel(context = context, useFull = useFull, customModelDir = dir, isEnglish = PrefsManager.isEnglish)
-                isModelLoading = false
-                statusText = S.modelReady
-
-                if (locationPermission.isGranted) {
-                    val info = locationWeatherHelper.getLocationWeather()
-                    if (info != null) {
-                        currentCity = info.city; currentWeather = info.weather; locationWeatherText = info.description
-                    }
-                }
-
-                analyzeJob = scope.launch {
-                    while (isActive && isAnalyzing) {
-                        val bitmap = latestBitmap
-                        if (bitmap != null && !bitmap.isRecycled) {
-                            isSceneProcessing = true
-                            val audioCtx = try {
-                                if (audioPermission.isGranted) audioAnalyzer.analyze() else null
-                            } catch (e: Exception) { null }
-
-                            try {
-                                val result = gemmaClient.analyzeScene(bitmap, audioCtx?.description, locationWeatherText.ifBlank { null })
-                                val sceneResult = recommender.recommend(result)
-                                sceneText = sceneResult.scene; sceneMood = sceneResult.mood
-                                sceneKeywords = sceneResult.keywords; recommendedSongs = sceneResult.songs
-                                statusText = if (sceneResult.songs.isNotEmpty()) S.foundSongs(sceneResult.songs.size)
-                                    else S.searching
-                            } catch (e: Exception) {
-                                Log.e("Discover", "Analysis error: ${e.message}")
-                                statusText = "分析出错: ${e.message?.take(30)}"
-                            }
-                            isSceneProcessing = false
-                        }
-                        delay(5000)
-                    }
-                }
-            } catch (e: Exception) {
-                isModelLoading = false; isAnalyzing = false
-                errorText = e.message; statusText = "模型加载失败: ${e.message?.take(40)}"
-            }
-        }
-    }
-
-    fun stopAnalysis() {
-        isAnalyzing = false; analyzeJob?.cancel(); analyzeJob = null; statusText = S.analysisStopped
-        scope.launch { gemmaClient.releaseSafely() }
+        onDispose { analysisExecutor.shutdown() }
     }
 
     LazyColumn(
@@ -249,7 +147,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                                         val ia = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888).build()
-                                        val analyzer = SceneAnalyzer { bmp -> latestBitmap?.takeIf { !it.isRecycled }?.recycle(); latestBitmap = bmp }
+                                        val analyzer = SceneAnalyzer { bmp -> viewModel.onNewBitmap(bmp) }
                                         analyzer.minIntervalMs = 3000L; ia.setAnalyzer(analysisExecutor, analyzer)
                                         try { cp.unbindAll(); cp.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, ia) }
                                         catch (e: Exception) { Log.e("Discover", "Camera bind failed: ${e.message}") }
@@ -291,14 +189,14 @@ fun SceneRecScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!isAnalyzing) {
-                                Button(onClick = { startAnalysis() }, modifier = Modifier.weight(1f),
+                                Button(onClick = { viewModel.startAnalysis(audioPermission.isGranted, locationPermission.isGranted) }, modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(50), enabled = cameraPermission.isGranted) {
                                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(S.startAnalysis) }
                             } else {
-                                OutlinedButton(onClick = { stopAnalysis() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+                                OutlinedButton(onClick = { viewModel.stopAnalysis() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
                                     Icon(Icons.Filled.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(S.stop) }
                             }
-                            OutlinedButton(onClick = { showManualInput = !showManualInput }, shape = RoundedCornerShape(50)) {
+                            OutlinedButton(onClick = { viewModel.toggleManualInput() }, shape = RoundedCornerShape(50)) {
                                 Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(S.manual, fontSize = 13.sp) }
                         }
                     }
@@ -320,21 +218,12 @@ fun SceneRecScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall, fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(value = manualQuery, onValueChange = { manualQuery = it },
+                        OutlinedTextField(value = manualQuery, onValueChange = { viewModel.onManualQueryChange(it) },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text(S.manualPlaceholder, fontSize = 13.sp) },
                             singleLine = true, shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = {
-                            if (manualQuery.isNotBlank()) {
-                                scope.launch {
-                                    isSceneProcessing = true; statusText = S.searching
-                                    val result = recommender.recommendFromText(manualQuery)
-                                    sceneText = result.scene; sceneKeywords = result.keywords; recommendedSongs = result.songs
-                                    isSceneProcessing = false; statusText = S.foundSongs(result.songs.size)
-                                }
-                            }
-                        }, shape = RoundedCornerShape(50), enabled = manualQuery.isNotBlank() && !isSceneProcessing) { Text(S.searchRecommend) }
+                        Button(onClick = { viewModel.searchManual() }, shape = RoundedCornerShape(50), enabled = manualQuery.isNotBlank() && !isSceneProcessing) { Text(S.searchRecommend) }
                     }
                 }
             }
@@ -383,7 +272,7 @@ fun SceneRecScreen(onBack: () -> Unit) {
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             itemsIndexed(recommendedSongs) { index, song ->
-                SongRow(song = song, index = index + 1) { MusicPlayerManager.play(song, recommendedSongs) }
+                SongRow(song = song, index = index + 1) { viewModel.play(song, recommendedSongs) }
             }
         }
 

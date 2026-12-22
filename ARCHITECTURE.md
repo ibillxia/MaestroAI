@@ -83,12 +83,13 @@ Weekly may use the engine at a time.
    the P1 DataStore batch, same cache + migration pattern;
    caches/playlists are still SharedPreferences + Gson
    whole-JSON rewrites.
-5. ViewModel migration started (P1 ViewModel batch):
-   `PlayerViewModel` (player UI seam over the
-   `MusicPlayerManager` singleton, which must outlive screens
-   for background playback) and `SettingsViewModel` (settings
-   state). Other screens still hold state with `remember`;
-   no DI yet.
+5. ViewModels for every screen (P1 ViewModel batches):
+   player/settings first, then Recommend / Scene / Prompted /
+   DJ / LocalMusic / WeeklyReport / RecentPlays / Profile /
+   Main. Screens keep only pure UI toggles (expand/collapse,
+   sheet/tab selection) in `remember`; the
+   `MusicPlayerManager` singleton stays for background
+   playback. No DI yet.
 6. `targetSdk` is 35. (Accompanist Permissions removed in P1 batch 3; runtime permissions use Activity Result APIs via `ui/PermissionState.kt`.)
 7. `MANAGE_EXTERNAL_STORAGE` is intentionally retained for now:
    the Gemma model is loaded by filesystem path from a
