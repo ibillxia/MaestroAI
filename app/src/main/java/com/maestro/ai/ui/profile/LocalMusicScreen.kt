@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maestro.ai.ui.rememberPermissionState
+import com.maestro.ai.ai.GemmaCoordinator
 import com.maestro.ai.ai.MusicPortraitGenerator
 import com.maestro.ai.data.S
 import com.maestro.ai.ui.profile.components.PortraitDashboard
