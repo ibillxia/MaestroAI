@@ -120,7 +120,6 @@ No ViewModel. Screens use `remember { mutableStateOf() }`. `MusicPlayerManager` 
 | Retrofit | 2.11.0 | HTTP client (iTunes/Deezer/Last.fm) |
 | Coil 3 | 3.1.0 | Album cover image loading |
 | Play Services Location | 21.3.0 | FusedLocationProvider |
-| Accompanist Permissions | 0.37.2 | Runtime permission UI |
 | Compose BOM | 2025.04.00 | UI framework |
 | Navigation Compose | 2.8.9 | Tab + nested routing |
 

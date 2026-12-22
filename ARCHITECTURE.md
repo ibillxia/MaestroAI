@@ -75,7 +75,7 @@ Weekly may use the engine at a time.
    itself is still the next step, not done here.
 5. No ViewModel / DI yet — screens hold state with `remember`,
    `MusicPlayerManager` / `PrefsManager` are singletons.
-6. `targetSdk` is 35; Accompanist Permissions is unmaintained.
+6. `targetSdk` is 35. (Accompanist Permissions removed in P1 batch 3; runtime permissions use Activity Result APIs via `ui/PermissionState.kt`.)
 7. `MANAGE_EXTERNAL_STORAGE` is intentionally retained for now:
    the Gemma model is loaded by filesystem path from a
    user-chosen directory, and SAF URIs alone cannot supply that

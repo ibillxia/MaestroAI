@@ -47,12 +47,17 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/build.log
 
+      - name: Build release APK (R8)
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee /tmp/release.log
+
       - name: Summarize failure
         if: failure()
         run: |
           {
             echo "## CI failure summary"
-            for f in /tmp/compile.log /tmp/test.log /tmp/lint.log /tmp/build.log; do
+            for f in /tmp/compile.log /tmp/test.log /tmp/lint.log /tmp/build.log /tmp/release.log; do
               if [ -f "$f" ]; then
                 echo ""
                 echo "### Tail of $f"
@@ -68,7 +73,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           # Also surface the first error lines as annotations (visible without login)
-          for f in /tmp/compile.log /tmp/test.log /tmp/lint.log /tmp/build.log; do
+          for f in /tmp/compile.log /tmp/test.log /tmp/lint.log /tmp/build.log /tmp/release.log; do
             if [ -f "$f" ]; then
               grep -m 5 -E "^e: |FAILED|FAILURE:|What went wrong" "$f" | while IFS= read -r line; do
                 echo "::error::$(echo "$line" | cut -c1-300)"
