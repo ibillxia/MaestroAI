@@ -39,6 +39,9 @@ android {
 
     buildFeatures {
         compose = true
+        // MusicRepository gates HTTP logging on BuildConfig.DEBUG;
+        // AGP 8 does not generate BuildConfig unless enabled.
+        buildConfig = true
     }
 }
 
