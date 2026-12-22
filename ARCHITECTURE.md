@@ -27,9 +27,10 @@ MediaStore and ranked first in search results.
 - Networking: Retrofit 2.11.0 + OkHttp 4.12.0, Gson
 - Images: Coil 3.1.0. Camera: CameraX 1.4.2
 - Build: Gradle KTS, AGP 8.8.2, compileSdk 35, minSdk 26, JDK 17
-- Persistence: play history in Room (`data/db/`, `HistoryStore`
-  cache + one-time JSON migration); settings and caches still
-  SharedPreferences + Gson via `PrefsManager`
+- Persistence: play history in Room (`data/db/`, `HistoryStore`),
+  settings in Preferences DataStore (`SettingsStore`), both with
+  in-memory caches + one-time SharedPreferences migration;
+  caches/playlists still SharedPreferences + Gson
 - Tests / CI: GitHub Actions runs `testDebugUnitTest`,
   `lintDebug` and `assembleDebug` on push / PR to `main`
   (`.github/workflows/ci.yml`). Unit tests live under
@@ -78,8 +79,10 @@ Weekly may use the engine at a time.
    batch: single-row append + dedup + trim, in-memory cache for
    the synchronous readers, legacy JSON migrated once and then
    deleted (JSON fallback kept if Room cannot open). Settings
-   and caches are still SharedPreferences + Gson whole-JSON
-   rewrites; a DataStore migration is still pending.
+   (model dir, language) live in Preferences DataStore since
+   the P1 DataStore batch, same cache + migration pattern;
+   caches/playlists are still SharedPreferences + Gson
+   whole-JSON rewrites.
 5. No ViewModel / DI yet — screens hold state with `remember`,
    `MusicPlayerManager` / `PrefsManager` are singletons.
 6. `targetSdk` is 35. (Accompanist Permissions removed in P1 batch 3; runtime permissions use Activity Result APIs via `ui/PermissionState.kt`.)
