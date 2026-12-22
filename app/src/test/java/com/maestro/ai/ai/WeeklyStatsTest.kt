@@ -54,7 +54,8 @@ class WeeklyStatsTest {
         assertEquals(1, stats.topLanguages.size)
         assertEquals(3, stats.topLanguages[0].count)
         assertEquals(24, stats.hourlyDistribution.size)
-        assertEquals(2, stats.hourlyDistribution[10])
+        assertEquals(1, stats.hourlyDistribution[10])
+        assertEquals(1, stats.hourlyDistribution[11])
         assertEquals(1, stats.hourlyDistribution[22])
         assertNull(stats.deltaVsLastWeek)
     }
